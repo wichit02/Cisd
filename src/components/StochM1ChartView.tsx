@@ -1169,7 +1169,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const totalH = xAxisY + 26;
 
   const padL = 8;
-  const padR = 92;
+  const padR = 74;
   const plotLeft = padL;
   const plotRight = svgW - padR;
   const totalPlotW = plotRight - plotLeft;
@@ -1772,20 +1772,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             >
               Stoch {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
             </span>
-            {telemetryMaBar?.stochK !== null &&
-              telemetryMaBar?.stochK !== undefined &&
-              telemetryMaBar.stochK > 80 && (
-                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                  ปิด &gt; 80
-                </span>
-              )}
-            {telemetryMaBar?.stochK !== null &&
-              telemetryMaBar?.stochK !== undefined &&
-              telemetryMaBar.stochK < 20 && (
-                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  ปิด &lt; 20
-                </span>
-              )}
             {activeBar?.stochSwitchSide && (
               <span
                 className={`font-semibold ${
@@ -2213,22 +2199,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               >
                 {activeStochVal !== null ? activeStochVal.toFixed(2) : ''}
               </tspan>
-              {latestClosedM1Bar?.stochK !== null &&
-                latestClosedM1Bar?.stochK !== undefined &&
-                latestClosedM1Bar.stochK > 80 && (
-                  <tspan fill="#fb7185" fontWeight="700" fontSize="11">
-                    {' '}
-                    · ปิด &gt; 80 ({latestClosedM1Bar.stochK.toFixed(1)})
-                  </tspan>
-                )}
-              {latestClosedM1Bar?.stochK !== null &&
-                latestClosedM1Bar?.stochK !== undefined &&
-                latestClosedM1Bar.stochK < 20 && (
-                  <tspan fill="#4ade80" fontWeight="700" fontSize="11">
-                    {' '}
-                    · ปิด &lt; 20 ({latestClosedM1Bar.stochK.toFixed(1)})
-                  </tspan>
-                )}
             </text>
 
             {/* Subtle 50.00 midline */}
@@ -2243,13 +2213,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               opacity={0.75}
             />
 
-            {/* Prominent Stoch 80.00 & 20.00 Horizontal Lines + High-Contrast Right-Axis Badges */}
+            {/* Prominent Stoch 80.00 & 20.00 Horizontal Lines + Clear Right-Axis Labels */}
             {[80, 20].map((level) => {
               const yLvl = stochToY(level);
               const isUpper = level === 80;
               const lineColor = isUpper ? '#fb7185' : '#4ade80';
-              const badgeBg = isUpper ? '#4c0519' : '#052e16';
-              const badgeText = isUpper ? '#fda4af' : '#86efac';
+              const labelColor = isUpper ? '#fda4af' : '#86efac';
               return (
                 <g key={`stoch-lvl-${level}`}>
                   <line
@@ -2270,25 +2239,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     stroke={lineColor}
                     strokeWidth="1.4"
                   />
-                  <rect
-                    x={plotRight + 4}
-                    y={yLvl - 9}
-                    width={42}
-                    height={18}
-                    rx={3}
-                    fill={badgeBg}
-                    fillOpacity={0.95}
-                    stroke={lineColor}
-                    strokeOpacity={0.85}
-                    strokeWidth="1"
-                  />
                   <text
-                    x={plotRight + 25}
-                    y={yLvl + 3.5}
-                    textAnchor="middle"
-                    fontSize="10.5"
+                    x={plotRight + 8}
+                    y={yLvl + 4}
+                    fontSize="11.5"
                     fontWeight="700"
-                    fill={badgeText}
+                    fill={labelColor}
                     className="font-mono tabular-nums"
                   >
                     {level.toFixed(2)}
@@ -2296,60 +2252,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 </g>
               );
             })}
-
-            {/* Live Current Stoch Right-Axis Tag + Subtle Guide Line */}
-            {activeStochVal !== null && (
-              <g pointerEvents="none">
-                <line
-                  x1={plotLeft}
-                  y1={stochToY(activeStochVal)}
-                  x2={plotRight}
-                  y2={stochToY(activeStochVal)}
-                  stroke={
-                    activeStochVal > 80
-                      ? '#fb7185'
-                      : activeStochVal < 20
-                      ? '#4ade80'
-                      : '#2dd4bf'
-                  }
-                  strokeWidth="0.9"
-                  strokeOpacity={0.35}
-                  strokeDasharray="2 3"
-                />
-                <g
-                  transform={`translate(${plotRight + 48}, ${Math.min(
-                    Math.max(stochToY(activeStochVal) - 9, stochTopY + 18),
-                    xAxisY - 20
-                  ).toFixed(1)})`}
-                >
-                  <rect
-                    x={0}
-                    y={0}
-                    width={41}
-                    height={18}
-                    rx={3}
-                    fill={
-                      activeStochVal > 80
-                        ? '#e11d48'
-                        : activeStochVal < 20
-                        ? '#16a34a'
-                        : '#0f766e'
-                    }
-                  />
-                  <text
-                    x={20.5}
-                    y={12.5}
-                    textAnchor="middle"
-                    fontSize="10.5"
-                    fontWeight="700"
-                    fill="#ffffff"
-                    className="font-mono tabular-nums"
-                  >
-                    {activeStochVal.toFixed(1)}
-                  </text>
-                </g>
-              </g>
-            )}
 
             {/* Stoch %K Base Teal Line + Bright Rose (>80) & Bright Emerald (<20) Clipped Overlays */}
             {stochKPoints && (
@@ -2384,7 +2286,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               </>
             )}
 
-            {/* Single Side-Switch Dots ONLY on closed switch bars (Red = >80, Green = <20; active T01 entry side gets outer highlight & latest switch gets clear callout) */}
+            {/* Single Side-Switch Dots ONLY on closed switch bars (Red = >80, Green = <20; active T01 entry side gets outer highlight) */}
             {(() => {
               let latestSwitchVisibleIdx = -1;
               visibleBars.forEach((b, i) => {
@@ -2406,14 +2308,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 const isLatestSwitch = idx === latestSwitchVisibleIdx;
                 const dotColor = isOver80 ? '#ef4444' : '#22c55e';
                 const ringColor = isOver80 ? '#fda4af' : '#86efac';
-                const tagW = 84;
-                const tagX = Math.max(
-                  plotLeft + 4,
-                  Math.min(plotRight - tagW - 4, xCenter - tagW / 2)
-                );
-                const tagY = isOver80
-                  ? Math.min(yDot + 11, xAxisY - 22)
-                  : Math.max(yDot - 29, stochTopY + 18);
 
                 return (
                   <g key={`switch-dot-${bar.timestampIso}-${idx}`}>
@@ -2438,37 +2332,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       strokeWidth="1.5"
                       opacity={matchesActiveBias || isLatestSwitch || !activeBias ? 1 : 0.78}
                     />
-                    {isLatestSwitch && (
-                      <g
-                        transform={`translate(${tagX.toFixed(1)}, ${tagY.toFixed(1)})`}
-                        pointerEvents="none"
-                      >
-                        <rect
-                          x={0}
-                          y={0}
-                          width={tagW}
-                          height={18}
-                          rx={4}
-                          fill={isOver80 ? '#4c0519' : '#052e16'}
-                          fillOpacity={0.95}
-                          stroke={isOver80 ? '#fb7185' : '#4ade80'}
-                          strokeWidth="1.1"
-                        />
-                        <text
-                          x={tagW / 2}
-                          y={12.5}
-                          textAnchor="middle"
-                          fontSize="10"
-                          fontWeight="700"
-                          fill={ringColor}
-                          className="font-mono tabular-nums"
-                        >
-                          {isOver80
-                            ? `>80 (${bar.stochK.toFixed(1)})`
-                            : `<20 (${bar.stochK.toFixed(1)})`}
-                        </text>
-                      </g>
-                    )}
                   </g>
                 );
               });
