@@ -1,6 +1,6 @@
 {
-  "name": "แรงซื้อ-แรงขาย",
-  "description": "cisd ระบบแจ้งเตือน เข้ามือถือ",
+  "name": "ทT",
+  "description": "cisd M15 stoch m1",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

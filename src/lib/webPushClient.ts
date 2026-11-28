@@ -99,6 +99,7 @@ export async function showLocalMobileNotification(payload: {
   body: string;
   tag?: string;
   url?: string;
+  renotify?: boolean;
 }): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
@@ -112,7 +113,7 @@ export async function showLocalMobileNotification(payload: {
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag: payload.tag || `signal-${Date.now()}`,
-    renotify: true,
+    renotify: payload.renotify ?? true,
     requireInteraction: true,
     vibrate: [450, 150, 450, 150, 450, 150, 450],
     data: { url: payload.url || '/' },
@@ -159,15 +160,18 @@ export interface MobileSignalDispatchResult {
 export async function dispatchMobileSignalNotification(params: {
   symbol: string;
   timeframe: string;
-  strategy: 'AO' | 'CISD';
+  strategy: 'AO' | 'CISD' | 'STOCH';
   signal: 'BUY' | 'SELL';
   aoPrev: number;
   aoCurr: number;
   price: number;
   cisdLevel?: number | null;
+  stochK?: number | null;
+  t01Round?: number | null;
   mode: 'live' | 'sim';
   timestampIso: string;
   prefix?: string;
+  skipServerNotify?: boolean;
 }): Promise<MobileSignalDispatchResult> {
   let deliveredWebPushCount = 0;
   let deliveredToNtfy = false;
@@ -177,58 +181,94 @@ export async function dispatchMobileSignalNotification(params: {
   let deduplicated = false;
   let skipped = false;
 
-  try {
-    const res = await fetch('/api/monitor/notify-signal', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    if (res.ok) {
-      const data = (await res.json().catch(() => ({}))) as {
-        deliveredWebPushCount?: number;
-        deliveredToNtfy?: boolean;
-        deliveredToTelegram?: boolean;
-        telegramError?: string;
-        telegramMissingToken?: boolean;
-        deduplicated?: boolean;
-        skipped?: boolean;
-      };
-      deliveredWebPushCount = Number(data.deliveredWebPushCount ?? 0);
-      deliveredToNtfy = Boolean(data.deliveredToNtfy);
-      deliveredToTelegram = Boolean(data.deliveredToTelegram);
-      telegramError = data.telegramError;
-      telegramMissingToken = Boolean(data.telegramMissingToken);
-      deduplicated = Boolean(data.deduplicated);
-      skipped = Boolean(data.skipped);
+  if (!params.skipServerNotify) {
+    try {
+      const res = await fetch('/api/monitor/notify-signal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          deliveredWebPushCount?: number;
+          deliveredToNtfy?: boolean;
+          deliveredToTelegram?: boolean;
+          telegramError?: string;
+          telegramMissingToken?: boolean;
+          deduplicated?: boolean;
+          skipped?: boolean;
+        };
+        deliveredWebPushCount = Number(data.deliveredWebPushCount ?? 0);
+        deliveredToNtfy = Boolean(data.deliveredToNtfy);
+        deliveredToTelegram = Boolean(data.deliveredToTelegram);
+        telegramError = data.telegramError;
+        telegramMissingToken = Boolean(data.telegramMissingToken);
+        deduplicated = Boolean(data.deduplicated);
+        skipped = Boolean(data.skipped);
+      }
+    } catch {
+      // Fallback to local mobile notification below if browser permitted
     }
-  } catch {
-    // Fallback to local mobile notification below if browser permitted
+  } else {
+    deduplicated = true;
   }
 
-  // Always show local browser/PWA notification if no Web Push delivered to phone (even when server deduplicated background cycle)
+  // Only show local browser/PWA notification for sim mode OR a freshly-dispatched live signal where server did NOT deliver Web Push
   let localNotificationShown = false;
-  if (!skipped && (params.mode === 'sim' || deliveredWebPushCount === 0)) {
+  const shouldShowLocal =
+    !skipped &&
+    (params.mode === 'sim' ||
+      (!params.skipServerNotify && !deduplicated && deliveredWebPushCount === 0));
+
+  if (shouldShowLocal) {
     const modePrefix = params.mode === 'sim' ? '[จำลอง] ' : '';
-    const title =
-      params.strategy === 'CISD'
-        ? `${modePrefix}CISD ${params.timeframe} ${params.signal}: ${params.symbol}`
-        : `${modePrefix}AO ${params.timeframe} ${params.signal}: ${params.symbol}`;
-    const body =
-      params.strategy === 'CISD'
-        ? `${params.symbol} ${params.timeframe} ${
-            params.signal === 'SELL' ? 'ปิดต่ำกว่าระดับ CISD' : 'ปิดเหนือระดับ CISD'
-          } | ปิด ${params.price.toFixed(2)}${
-            params.cisdLevel != null ? ` (CISD ${params.cisdLevel.toFixed(2)})` : ''
-          }`
-        : `${params.symbol} ${params.timeframe} ${
-            params.signal === 'BUY' ? 'AO ตัด 0 ขึ้น' : 'AO ตัด 0 ลง'
-          } | ราคา ${params.price.toFixed(2)}`;
+    let title = '';
+    let body = '';
+    let url = '/';
+
+    if (params.strategy === 'STOCH') {
+      const stochText =
+        typeof params.stochK === 'number' && Number.isFinite(params.stochK)
+          ? params.stochK.toFixed(2)
+          : '-';
+      const roundLabel =
+        params.t01Round && params.t01Round > 0 ? ` (รอบ ${params.t01Round})` : '';
+      title = `${modePrefix}ท่า T01 ${params.signal}${roundLabel}: ${params.symbol}`;
+      body = `${params.symbol} ${
+        params.signal === 'BUY'
+          ? 'M15 CISD ขึ้น + M1 Stoch < 20'
+          : 'M15 CISD ลง + M1 Stoch > 80'
+      } (${stochText}) | ปิด ${params.price.toFixed(2)}`;
+      url = `/?tab=m1&symbol=${encodeURIComponent(params.symbol)}`;
+    } else if (params.strategy === 'CISD') {
+      title = `${modePrefix}CISD ${params.timeframe} ${params.signal}: ${params.symbol}`;
+      body = `${params.symbol} ${params.timeframe} ${
+        params.signal === 'SELL' ? 'ปิดต่ำกว่าระดับ CISD' : 'ปิดเหนือระดับ CISD'
+      } | ปิด ${params.price.toFixed(2)}${
+        params.cisdLevel != null ? ` (CISD ${params.cisdLevel.toFixed(2)})` : ''
+      }`;
+      url = `/?tf=${params.timeframe}&symbol=${encodeURIComponent(params.symbol)}`;
+    } else {
+      title = `${modePrefix}AO ${params.timeframe} ${params.signal}: ${params.symbol}`;
+      body = `${params.symbol} ${params.timeframe} ${
+        params.signal === 'BUY' ? 'AO ตัด 0 ขึ้น' : 'AO ตัด 0 ลง'
+      } | ราคา ${params.price.toFixed(2)}`;
+      url = `/?symbol=${encodeURIComponent(params.symbol)}`;
+    }
+
+    const canonicalTag =
+      params.mode === 'live' && params.strategy === 'STOCH'
+        ? `t01-${params.symbol}-${params.timestampIso}-${params.signal}`
+        : params.mode === 'live' && params.strategy === 'CISD'
+        ? `cisd-${params.timeframe}-${params.symbol}-${params.timestampIso}-${params.signal}`
+        : `${params.mode}-${params.strategy}-${params.timeframe}-${params.symbol}-${params.timestampIso}-${params.signal}`;
 
     localNotificationShown = await showLocalMobileNotification({
       title,
       body,
-      tag: `${params.mode}-${params.strategy}-${params.timeframe}-${params.symbol}-${params.timestampIso}-${params.signal}`,
-      url: params.strategy === 'CISD' ? `/?tf=${params.timeframe}` : '/',
+      tag: canonicalTag,
+      url,
+      renotify: params.mode === 'sim',
     });
   }
 

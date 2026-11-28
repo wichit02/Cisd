@@ -1,7 +1,8 @@
 {
   "app": "Cisd เตือน (M15)",
   "monitoredSymbols": [
-    "US100"
+    "XAUUSD",
+    "BTCUSD"
   ],
   "direction": "both",
   "totalCapturedSignals": 0,

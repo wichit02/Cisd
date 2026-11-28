@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "Cisd เตือน",
-  "short_name": "Cisd เตือน",
-  "description": "ระบบเฝ้ากราฟ US100 M15 แบบ Real-Time แจ้งเตือนเข้ามือถือและ Telegram ทันที",
+  "name": "GB",
+  "short_name": "GB",
+  "description": "GB ระบบเฝ้ากราฟ XAUUSD และ BTCUSD CISD M15 และ Stoch(15,3,3) M1 แบบ Real-Time แจ้งเตือนเข้ามือถือและ Telegram ทันที",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "theme_color": "#ffffff",
-  "background_color": "#090d16",
+  "background_color": "#ffffff",
   "icons": [
     {
       "src": "/pwa-192x192.png",
