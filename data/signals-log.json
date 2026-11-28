@@ -5,9 +5,21 @@
     "BTCUSD"
   ],
   "direction": "both",
-  "totalCapturedSignals": 1,
-  "latestSignalAt": "29/11/2569 01:06:01",
+  "totalCapturedSignals": 2,
+  "latestSignalAt": "29/11/2569 01:40:02",
   "events": [
+    {
+      "id": "M1-T01-BTCUSD-2026-11-28T18:39:00.000Z-SELL-R2",
+      "timestamp": "29/11/2569 01:40:02",
+      "symbol": "BTCUSD",
+      "signal": "SELL",
+      "aoPrev": 0,
+      "aoCurr": 0,
+      "price": 59495.22,
+      "deliveredToTelegram": false,
+      "deliveredToNtfy": false,
+      "deliveredWebPushCount": 0
+    },
     {
       "id": "M1-T01-BTCUSD-2026-11-28T18:05:00.000Z-SELL-R1",
       "timestamp": "29/11/2569 01:06:01",
