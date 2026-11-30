@@ -1301,22 +1301,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const latestClosedM1Bar =
     visibleBars.length >= 2 ? visibleBars[visibleBars.length - 2] : null;
 
-  const { maCloseMarkers, maSwitchByIso } = useMemo(() => {
-    const out: Array<{
-      idx: number;
-      timestampIso: string;
-      side: 'ABOVE' | 'BELOW';
-      xCenter: number;
-      yHigh: number;
-      yLow: number;
-    }> = [];
+  const maSwitchByIso = useMemo(() => {
     const switchMap = new Map<string, 'ABOVE' | 'BELOW'>();
-    const span = chartMetrics.priceTop - chartMetrics.priceBottom;
-    if (!span || visibleBars.length < 2) {
-      return { maCloseMarkers: out, maSwitchByIso: switchMap };
+    if (visibleBars.length < 2) {
+      return switchMap;
     }
-    const toY = (p: number) =>
-      priceTopY + 12 + ((chartMetrics.priceTop - p) / span) * (priceH - 24);
 
     let currentMaSide: 'ABOVE' | 'BELOW' | null = null;
     for (let i = 0; i < visibleStartIdx; i++) {
@@ -1344,26 +1333,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
       currentMaSide = side;
       switchMap.set(bar.timestampIso, side);
-      out.push({
-        idx,
-        timestampIso: bar.timestampIso,
-        side,
-        xCenter: plotLeft + 6 + idx * slotW + slotW / 2,
-        yHigh: toY(bar.high),
-        yLow: toY(bar.low),
-      });
     }
-    return { maCloseMarkers: out, maSwitchByIso: switchMap };
-  }, [
-    visibleBars,
-    visibleStartIdx,
-    seriesState.bars,
-    chartMetrics,
-    priceTopY,
-    priceH,
-    plotLeft,
-    slotW,
-  ]);
+    return switchMap;
+  }, [visibleBars, visibleStartIdx, seriesState.bars]);
 
   const telemetryMaBar = hoveredIdx !== null ? activeBar : latestClosedM1Bar;
   const telemetryMaStatus: 'ABOVE' | 'BELOW' | null = telemetryMaBar
@@ -2057,36 +2029,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               />
             )}
 
-            {/* MA(20) Side-Switch Close Symbols ONLY: ▲ Emerald (Switched Above MA) / ▼ Rose (Switched Below MA) */}
-            {maCloseMarkers.map((m) => {
-              const isAbove = m.side === 'ABOVE';
-              const yArrow = isAbove
-                ? Math.min(priceTopY + priceH - 10, m.yLow + 9)
-                : Math.max(priceTopY + 10, m.yHigh - 9);
-              const fillColor = isAbove ? '#22c55e' : '#f43f5e';
-              const trianglePoints = isAbove
-                ? `${(m.xCenter - 4).toFixed(1)},${(yArrow + 3.5).toFixed(1)} ${m.xCenter.toFixed(
-                    1
-                  )},${(yArrow - 3.5).toFixed(1)} ${(m.xCenter + 4).toFixed(1)},${(
-                    yArrow + 3.5
-                  ).toFixed(1)}`
-                : `${(m.xCenter - 4).toFixed(1)},${(yArrow - 3.5).toFixed(1)} ${m.xCenter.toFixed(
-                    1
-                  )},${(yArrow + 3.5).toFixed(1)} ${(m.xCenter + 4).toFixed(1)},${(
-                    yArrow - 3.5
-                  ).toFixed(1)}`;
-
-              return (
-                <g key={`ma-close-${m.timestampIso}-${m.idx}`} pointerEvents="none">
-                  <polygon
-                    points={trianglePoints}
-                    fill={fillColor}
-                    stroke="#05080f"
-                    strokeWidth="1"
-                  />
-                </g>
-              );
-            })}
 
             {/* Current Price Line + Right-Axis Countdown Badge */}
             {latestFormingBar && (
