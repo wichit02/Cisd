@@ -13,8 +13,8 @@ import {
 } from 'lucide-react';
 import type { Mql5Config } from '../lib/mql5Generator';
 import {
+  ALL_TRADING_SYMBOLS,
   SYMBOL_SPECS,
-  TRADING_SYMBOL_ORDER,
   type TradingSymbol,
 } from '../lib/aoSimulator';
 import {
@@ -59,15 +59,16 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
   const [showToken, setShowToken] = useState(false);
   const [telegramMode, setTelegramMode] = useState<'fallback' | 'always'>('always');
   const [telegramSenderEnabled, setTelegramSenderEnabled] = useState<boolean>(true);
+  const [serverLabel, setServerLabel] = useState<string>('');
   const [syncToMql5, setSyncToMql5] = useState(true);
   const [cisdTimeframes, setCisdTimeframes] = useState<Array<'M15'>>([
     'M15',
   ]);
+  const [monitoredSymbols, setMonitoredSymbols] = useState<TradingSymbol[]>([
+    ...ALL_TRADING_SYMBOLS,
+  ]);
   const [stochM1Enabled, setStochM1Enabled] = useState<boolean>(true);
-  const [m15StandaloneAlerts, setM15StandaloneAlerts] = useState<boolean>(false);
-  const [selectedSymbols, setSelectedSymbols] = useState<TradingSymbol[]>(
-    TRADING_SYMBOL_ORDER
-  );
+  const [m15StandaloneAlerts, setM15StandaloneAlerts] = useState<boolean>(true);
 
   const [hasSavedToken, setHasSavedToken] = useState(false);
   const [savedTokenMasked, setSavedTokenMasked] = useState('');
@@ -112,6 +113,9 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       if (typeof data.telegramSenderEnabled === 'boolean') {
         setTelegramSenderEnabled(data.telegramSenderEnabled);
       }
+      if (typeof data.serverLabel === 'string') {
+        setServerLabel(data.serverLabel);
+      }
       if (typeof data.subscribersCount === 'number') {
         setSubscribersCount(data.subscribersCount);
       }
@@ -122,19 +126,21 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
         const filtered = data.cisdTimeframes.filter((t: string): t is 'M15' => t === 'M15');
         setCisdTimeframes(filtered.length > 0 ? filtered : ['M15']);
       }
+      if (Array.isArray(data.symbols)) {
+        const validSyms = data.symbols
+          .map((s: string) => s.toUpperCase())
+          .filter((s: string): s is TradingSymbol =>
+            ALL_TRADING_SYMBOLS.includes(s as TradingSymbol)
+          );
+        if (validSyms.length > 0) {
+          setMonitoredSymbols(validSyms);
+        }
+      }
       if (typeof data.stochM1Enabled === 'boolean') {
         setStochM1Enabled(data.stochM1Enabled);
       }
       if (typeof data.m15StandaloneAlerts === 'boolean') {
         setM15StandaloneAlerts(data.m15StandaloneAlerts);
-      }
-      if (Array.isArray(data.symbols)) {
-        const validSymbols = data.symbols.filter((s: string): s is TradingSymbol =>
-          TRADING_SYMBOL_ORDER.includes(s as TradingSymbol)
-        );
-        if (validSymbols.length > 0) {
-          setSelectedSymbols(validSymbols);
-        }
       }
       if (Array.isArray(data.events)) {
         setEvents(data.events);
@@ -293,8 +299,8 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
           m15Enabled: cisdTimeframes.length > 0,
           m15StandaloneAlerts,
           cisdTimeframes,
+          symbols: monitoredSymbols,
           stochM1Enabled,
-          symbols: selectedSymbols,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -351,8 +357,8 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
           m15Enabled: cisdTimeframes.length > 0,
           m15StandaloneAlerts,
           cisdTimeframes,
+          symbols: monitoredSymbols,
           stochM1Enabled,
-          symbols: selectedSymbols,
         }),
       });
 
@@ -629,52 +635,18 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
               className="mt-0.5 h-3.5 w-3.5 rounded border-amber-400 text-blue-600 focus:ring-blue-600 dark:border-amber-500/50 dark:bg-slate-900"
             />
             <span className="leading-relaxed">
-              <strong className="font-semibold">อนุญาตให้เซิร์ฟเวอร์นี้ส่งข้อความเข้า Telegram</strong>
-              {' '}— หากเปิดใช้งานเว็บนี้ทั้งบน Render และ AI Studio (หรือลิงก์แชร์) ด้วย Bot Token เดียวกันพร้อมกัน ให้ติ๊กปิดบนฝั่งใดฝั่งหนึ่ง เพื่อป้องกันข้อความเข้าซ้ำ 2 เด้ง
+              <strong className="font-semibold">
+                อนุญาตให้เซิร์ฟเวอร์นี้ ({serverLabel || 'เครื่องปัจจุบัน'}) ส่งข้อความเข้า Telegram
+              </strong>
+              {' '}— หากเปิดใช้งานเว็บนี้ทั้งบน Render และ AI Studio (หรือลิงก์แชร์ Shared Link) ด้วย Bot Token เดียวกันพร้อมกัน จะเกิดข้อความซ้ำ 2 เด้ง (และลิงก์แชร์เก่าที่ยังไม่อัปเดตจะส่งหัวข้อเก่า) ให้ติ๊กปิดบนฝั่งที่ไม่ใช้ หรือเปลี่ยน Token ใหม่ผ่าน /revoke ใน @BotFather แล้วใส่เฉพาะเซิร์ฟเวอร์หลักตัวเดียวครับ
             </span>
           </label>
         </div>
 
         {/* Signal Systems Settings */}
         <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
-          <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2.5 dark:border-slate-800 dark:bg-slate-900/70">
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2 dark:border-slate-800 dark:bg-slate-900/70">
             <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              สินทรัพย์ที่เฝ้ากราฟและแจ้งเตือนอัตโนมัติ
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {TRADING_SYMBOL_ORDER.map((sym) => {
-                const active = selectedSymbols.includes(sym);
-                return (
-                  <button
-                    key={`tg-sym-${sym}`}
-                    type="button"
-                    onClick={() => {
-                      if (active && selectedSymbols.length <= 1) return;
-                      const next = active
-                        ? selectedSymbols.filter((s) => s !== sym)
-                        : TRADING_SYMBOL_ORDER.filter(
-                            (s) => s === sym || selectedSymbols.includes(s)
-                          );
-                      setSelectedSymbols(next);
-                      void fetch('/api/monitor/config', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ symbols: next }),
-                      }).catch(() => {});
-                    }}
-                    className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors ${
-                      active
-                        ? 'bg-slate-900 text-white dark:bg-blue-600'
-                        : 'border border-slate-200 bg-white text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {SYMBOL_SPECS[sym].thaiName}
-                  </button>
-                );
-              })}
-            </div>
-
-            <span className="block pt-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
               ระบบสัญญาณที่เปิดรับการแจ้งเตือน (CISD M15 &amp; Stoch M1)
             </span>
             <div className="flex flex-wrap gap-2">
@@ -746,9 +718,46 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                 className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-600 dark:border-slate-600 dark:bg-slate-900"
               />
               <span>
-                แจ้งเตือนตอน M15 CISD จบแยกต่างหากด้วย (ปกติปิด — ระบบจะเตือนเมื่อครบ M15 CISD + M1 Stoch ตามท่า T01)
+                แจ้งเตือนตอน M15 CISD จบแท่งด้วย (เปิดใช้งาน — แจ้งเตือนทั้งจังหวะ M15 CISD จบแท่ง และเมื่อ M1 Stoch เข้าโซน 20/80 ตามท่า T01)
               </span>
             </label>
+
+            <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+              <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                สินทรัพย์ที่ให้เซิร์ฟเวอร์เฝ้ากราฟและแจ้งเตือน (เลือกได้หลายรายการ)
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {ALL_TRADING_SYMBOLS.map((sym) => {
+                  const active = monitoredSymbols.includes(sym);
+                  const spec = SYMBOL_SPECS[sym];
+                  return (
+                    <button
+                      key={`tg-sym-${sym}`}
+                      type="button"
+                      onClick={() => {
+                        if (active && monitoredSymbols.length <= 1) return;
+                        const next = active
+                          ? monitoredSymbols.filter((s) => s !== sym)
+                          : [...monitoredSymbols, sym];
+                        setMonitoredSymbols(next);
+                        void fetch('/api/monitor/config', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ symbols: next }),
+                        }).catch(() => {});
+                      }}
+                      className={`h-8 rounded-md px-3 font-mono text-xs font-semibold transition-colors ${
+                        active
+                          ? 'bg-slate-900 text-white dark:bg-blue-600'
+                          : 'border border-slate-200 bg-white text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {sym} ({spec.shortLabel})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
 

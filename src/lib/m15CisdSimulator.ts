@@ -16,6 +16,7 @@ export interface CisdTimeframeConfig {
 }
 
 export const CISD_TIMEFRAMES: CisdTimeframeConfig[] = [
+  { id: 'H4', label: 'H4', thName: '4 ชั่วโมง', minutes: 240, stepMult: 4.5 },
   { id: 'M15', label: 'M15', thName: '15 นาที', minutes: 15, stepMult: 1.45 },
 ];
 
@@ -33,9 +34,14 @@ function roundToDigits(value: number, digits: number): number {
   return Math.round(value * factor) / factor;
 }
 
-function formatBarTime(date: Date, _timeframe: CisdTimeframe): string {
+function formatBarTime(date: Date, timeframe: CisdTimeframe): string {
   const hh = String(date.getHours()).padStart(2, '0');
   const mm = String(date.getMinutes()).padStart(2, '0');
+  if (timeframe === 'H4') {
+    const dd = String(date.getDate()).padStart(2, '0');
+    const mon = String(date.getMonth() + 1).padStart(2, '0');
+    return `${dd}/${mon} ${hh}:${mm}`;
+  }
   return `${hh}:${mm}`;
 }
 
@@ -59,12 +65,12 @@ const TWO_SWING_CISD_PATTERN = [
   1.15, 1.35, 1.45, 1.65,
 ];
 
-function getTimeframePhaseShift(_timeframe: CisdTimeframe): number {
-  return 7;
+function getTimeframePhaseShift(timeframe: CisdTimeframe): number {
+  return timeframe === 'H4' ? 19 : 7;
 }
 
 export function generateInitialCisdSeries(
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   timeframe: CisdTimeframe = 'M15',
   count = 96
 ): CisdDetectionResult {
@@ -108,7 +114,7 @@ export function generateInitialCisdSeries(
 }
 
 export function generateInitialM15Series(
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   count = 96
 ): CisdDetectionResult {
   return generateInitialCisdSeries(symbol, 'M15', count);
@@ -116,7 +122,7 @@ export function generateInitialM15Series(
 
 export function planNextCisdCloseDelta(
   barTimestampOrIndex: string | number,
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   timeframe: CisdTimeframe = 'M15'
 ): number {
   const spec = SYMBOL_SPECS[symbol];
@@ -135,7 +141,7 @@ export function planNextCisdCloseDelta(
 
 export function planNextM15CloseDelta(
   barTimestampOrIndex: string | number,
-  symbol: TradingSymbol = 'XAUUSD'
+  symbol: TradingSymbol = 'US100'
 ): number {
   return planNextCisdCloseDelta(barTimestampOrIndex, symbol, 'M15');
 }
@@ -143,7 +149,7 @@ export function planNextM15CloseDelta(
 export function tickFormingCisdBar(
   existingBars: M15CisdBar[],
   nextPrice: number,
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   timeframe: CisdTimeframe = 'M15'
 ): CisdDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
@@ -183,7 +189,7 @@ export const tickFormingM15Bar = tickFormingCisdBar;
 export function finalizeCisdBarAndOpenNext(
   existingBars: M15CisdBar[],
   finalClose: number,
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   timeframe: CisdTimeframe = 'M15'
 ): CisdDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
@@ -236,14 +242,14 @@ export function finalizeCisdBarAndOpenNext(
 export function finalizeM15BarAndOpenNext(
   existingBars: M15CisdBar[],
   finalClose: number,
-  symbol: TradingSymbol = 'XAUUSD'
+  symbol: TradingSymbol = 'US100'
 ): CisdDetectionResult {
   return finalizeCisdBarAndOpenNext(existingBars, finalClose, symbol, 'M15');
 }
 
 export function appendNextCisdBar(
   existingBars: M15CisdBar[],
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   forceSignal?: 'BUY' | 'SELL',
   timeframe: CisdTimeframe = 'M15'
 ): CisdDetectionResult {
@@ -403,7 +409,7 @@ export function appendNextCisdBar(
 
 export function appendNextM15Bar(
   existingBars: M15CisdBar[],
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   forceSignal?: 'BUY' | 'SELL'
 ): CisdDetectionResult {
   return appendNextCisdBar(existingBars, symbol, forceSignal, 'M15');

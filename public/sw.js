@@ -8,8 +8,8 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'GB',
-    body: 'ตรวจพบสัญญาณ XAUUSD / BTCUSD M15 / M1',
+    title: 'NBG',
+    body: 'ตรวจพบสัญญาณ M15 / M1',
     tag: 'cisd-m15-signal',
     url: '/',
   };

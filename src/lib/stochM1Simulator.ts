@@ -28,7 +28,7 @@ const STOCH_M1_CYCLE = [
 
 export function planNextStochM1CloseDelta(
   barTimestampOrIndex: string | number,
-  symbol: TradingSymbol = 'XAUUSD'
+  symbol: TradingSymbol = 'US100'
 ): number {
   const spec = SYMBOL_SPECS[symbol];
   const barStep = spec.stepSize * 0.42;
@@ -43,7 +43,7 @@ export function planNextStochM1CloseDelta(
 }
 
 export function generateInitialStochM1Series(
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   count = 110
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
@@ -83,7 +83,7 @@ export function generateInitialStochM1Series(
 export function tickFormingStochM1Bar(
   existingBars: StochM1Bar[],
   nextPrice: number,
-  symbol: TradingSymbol = 'XAUUSD'
+  symbol: TradingSymbol = 'US100'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
   if (existingBars.length === 0) {
@@ -120,7 +120,7 @@ export function tickFormingStochM1Bar(
 export function finalizeStochM1BarAndOpenNext(
   existingBars: StochM1Bar[],
   finalClose: number,
-  symbol: TradingSymbol = 'XAUUSD'
+  symbol: TradingSymbol = 'US100'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
   const intervalMs = 60 * 1000;
@@ -170,7 +170,7 @@ export function finalizeStochM1BarAndOpenNext(
 
 export function appendNextStochM1Bar(
   existingBars: StochM1Bar[],
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   forceTarget?: StochSide
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];

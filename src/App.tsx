@@ -3,7 +3,6 @@ import { MotionConfig } from 'motion/react';
 import { ArrowLeft, Download, Moon, Sun } from 'lucide-react';
 import { M15CisdChartView } from './components/M15CisdChartView';
 import { StochM1ChartView } from './components/StochM1ChartView';
-import { M5CandleChartView } from './components/M5CandleChartView';
 import { MultiTimeframeStatusWindow } from './components/MultiTimeframeStatusWindow';
 import { Mql5Studio } from './components/Mql5Studio';
 import { AndroidSetupGuide } from './components/AndroidSetupGuide';
@@ -18,8 +17,8 @@ import {
 } from './lib/mql5Generator';
 import { CISD_TIMEFRAME_ORDER, type CisdTimeframe } from './lib/cisdDetector';
 import {
+  ALL_TRADING_SYMBOLS,
   SYMBOL_SPECS,
-  TRADING_SYMBOL_ORDER,
   type TradingSymbol,
 } from './lib/aoSimulator';
 import type { SignalLogRecord } from './lib/sheetsApi';
@@ -33,10 +32,11 @@ import {
   SYSTEM_TELEGRAM_CHAT_ID,
 } from './lib/telegramStorage';
 import { loadSavedGithubConfig } from './lib/githubStorage';
-import gbLogoImg from './assets/images/gb_brand_logo_1795887936889.jpg';
+import nbgLogoImg from './assets/images/nbg_brand_logo_1796057062348.jpg';
 
 type ActiveSection =
   | 't01'
+  | 'h4'
   | 'm15'
   | 'm1'
   | 'mtf'
@@ -47,10 +47,11 @@ type ActiveSection =
   | 'deploy';
 
 const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
-  { id: 't01', label: 'กราฟ M15 + M1 + M5' },
+  { id: 't01', label: 'กราฟ M15 + M1' },
+  { id: 'h4', label: 'กราฟ H4' },
   { id: 'm15', label: 'เฉพาะ M15' },
   { id: 'm1', label: 'เฉพาะ M1' },
-  { id: 'mtf', label: 'สถานะ M15/M1' },
+  { id: 'mtf', label: 'สถานะ H4/M15' },
   { id: 'mql5', label: 'โค้ด MQL5' },
   { id: 'android', label: 'ตั้งค่ามือถือ' },
   { id: 'telegram', label: 'Telegram' },
@@ -59,10 +60,11 @@ const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
 ];
 
 const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
-  t01: 'หน้าจอรวม 3 กราฟ: ด้านบน M15 CISD · กลาง M1 + MA(20) + Stoch(15,3,3) · ด้านล่าง M5 (กราฟเปล่า ดูอย่างเดียว ไม่แจ้งเตือน)',
+  t01: 'หน้าจอรวม 2 กราฟ: ด้านบน M15 CISD · ด้านล่าง M1 + MA(20) + Stoch(15,3,3)',
+  h4: 'กราฟ US100 Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)',
   m15: 'ตรวจสอบแท่งเทียนระบบ CISD Timeframe M15 พร้อมขีดเส้นและแจ้งเตือนทันที',
-  m1: 'กราฟ Timeframe M1 พร้อม Stoch(15,3,3) แจ้งเตือนปิด > 80 / < 20 ครั้งเดียวต่อฝั่ง',
-  mtf: 'สรุปสถานะล่าสุดของ CISD M15 และ Stoch(15,3,3) M1 ดูง่าย สบายตา',
+  m1: 'กราฟ US100 Timeframe M1 พร้อม Stoch(15,3,3) แจ้งเตือนปิด > 80 / < 20 ครั้งเดียวต่อฝั่ง',
+  mtf: 'สรุปสถานะล่าสุดของ CISD H4 และ M15 ดูง่าย สบายตา',
   mql5: 'ปรับแต่งเงื่อนไขและดาวน์โหลดโค้ด MQL5 พร้อมใช้งานใน MetaTrader 5',
   android: 'คู่มือตั้งค่า MetaTrader 5 บน Android และดาวน์โหลดไฟล์เสียงแจ้งเตือนความยาว 10 วินาที',
   telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ CISD (M15) และ Stoch (M1) อัตโนมัติ',
@@ -80,18 +82,24 @@ function parseInitialCisdTimeframe(): CisdTimeframe {
 }
 
 function parseInitialSymbol(): TradingSymbol {
-  if (typeof window === 'undefined') return 'XAUUSD';
+  if (typeof window === 'undefined') return 'US100';
   const raw = new URLSearchParams(window.location.search).get('symbol')?.toUpperCase();
-  if (raw && TRADING_SYMBOL_ORDER.includes(raw as TradingSymbol)) {
+  if (raw && ALL_TRADING_SYMBOLS.includes(raw as TradingSymbol)) {
     return raw as TradingSymbol;
   }
-  return 'XAUUSD';
+  try {
+    const saved = window.localStorage.getItem('cst-symbol')?.toUpperCase();
+    if (saved && ALL_TRADING_SYMBOLS.includes(saved as TradingSymbol)) {
+      return saved as TradingSymbol;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'US100';
 }
 
 export default function App() {
-  const [selectedSymbol, setSelectedSymbol] = useState<TradingSymbol>(
-    parseInitialSymbol
-  );
+  const [selectedSymbol, setSelectedSymbol] = useState<TradingSymbol>(parseInitialSymbol);
   const [cisdTimeframe, setCisdTimeframe] = useState<CisdTimeframe>(
     parseInitialCisdTimeframe
   );
@@ -101,6 +109,7 @@ export default function App() {
     const view = params.get('tab')?.toLowerCase();
     const tf = params.get('tf')?.toUpperCase();
     if (view === 't01') return 't01';
+    if (view === 'h4' || tf === 'H4') return 'h4';
     if (view === 'm15' || tf === 'M15') return 'm15';
     if (view === 'm1' || tf === 'M1') return 'm1';
     if (view === 'mtf') return 'mtf';
@@ -140,6 +149,14 @@ export default function App() {
       // Ignore storage restrictions
     }
   }, [isDarkMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('cst-symbol', selectedSymbol);
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [selectedSymbol]);
 
   const forceStudio =
     typeof window !== 'undefined' &&
@@ -188,6 +205,7 @@ export default function App() {
             body: JSON.stringify({
               ...saved,
               telegramChatId: SYSTEM_TELEGRAM_CHAT_ID,
+              autoRestored: true,
             }),
           });
           if (restoreRes.ok) {
@@ -247,24 +265,13 @@ export default function App() {
     );
   };
 
-  const handleSelectSymbol = (sym: TradingSymbol) => {
-    setSelectedSymbol(sym);
-    if (typeof window !== 'undefined') {
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.set('symbol', sym);
-        window.history.replaceState({}, '', url.toString());
-      } catch {
-        // Ignore history restriction
-      }
-    }
-  };
-
   const handleAddManualTestSignal = () => {
     const isBuy = signals.length % 2 === 0;
-    const symSpec = SYMBOL_SPECS[selectedSymbol];
-    const prevVal = Number((symSpec.basePrice - symSpec.stepSize).toFixed(symSpec.digits));
-    const currVal = Number((symSpec.basePrice + symSpec.stepSize).toFixed(symSpec.digits));
+    const spec = SYMBOL_SPECS[selectedSymbol];
+    const base = spec.basePrice;
+    const step = spec.stepSize;
+    const prevPrice = Number((isBuy ? base - step * 1.2 : base + step * 1.4).toFixed(spec.digits));
+    const currPrice = Number((isBuy ? base + step * 0.4 : base - step * 0.5).toFixed(spec.digits));
     const nowStr = new Date().toLocaleString('th-TH', {
       year: 'numeric',
       month: '2-digit',
@@ -279,9 +286,9 @@ export default function App() {
       symbol: selectedSymbol,
       timeframe: cisdTimeframe,
       signal: isBuy ? 'BUY' : 'SELL',
-      aoPrev: isBuy ? prevVal : currVal,
-      aoCurr: isBuy ? currVal : prevVal,
-      price: isBuy ? currVal : prevVal,
+      aoPrev: prevPrice,
+      aoCurr: currPrice,
+      price: currPrice,
       pushStatus: 'Android Push Sent',
       note: isBuy ? 'ราคาปิดเหนือระดับ CISD' : 'ราคาปิดต่ำกว่าระดับ CISD',
       syncedToSheet: false,
@@ -311,7 +318,7 @@ export default function App() {
         {!isWebMode && (
           <header className="border-b border-slate-200/80 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] transition-colors duration-200">
             <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 lg:gap-6 px-4 py-3.5 sm:px-6 lg:px-8">
-              {/* Zone 1: Brand Logo & GB wordmark */}
+              {/* Zone 1: Brand Logo & NBG wordmark */}
               <a
                 href="#top"
                 onClick={(e) => {
@@ -320,15 +327,13 @@ export default function App() {
                 }}
                 className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
               >
-                <span className="inline-flex h-9 w-9 shrink-0 overflow-hidden rounded-xl bg-[#deb549] ring-1 ring-amber-400/50 dark:ring-amber-500/40 shadow-xs">
-                  <img
-                    src={gbLogoImg}
-                    alt="โลโก้ GB"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover scale-115"
-                  />
-                </span>
-                <span>GB</span>
+                <img
+                  src={nbgLogoImg}
+                  alt="โลโก้ NBG"
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-9 rounded-xl bg-[#2b0a6b] object-cover ring-1 ring-purple-400/40 dark:ring-purple-500/40 shadow-xs"
+                />
+                <span>NBG</span>
               </a>
 
               {/* Zone 2: concise single-line nav links */}
@@ -427,6 +432,7 @@ export default function App() {
           {/* Back button when opening sub-views outside the main Web Mode tabs */}
           {isWebMode &&
             activeSection !== 't01' &&
+            activeSection !== 'h4' &&
             activeSection !== 'm15' &&
             activeSection !== 'm1' &&
             activeSection !== 'mtf' && (
@@ -444,18 +450,13 @@ export default function App() {
                   onClick={() => setIsDarkMode((d) => !d)}
                   aria-pressed={isDarkMode}
                   aria-label={isDarkMode ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดกลางคืน (Dark Mode)'}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0e1525] px-3.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-blue-600"
+                  title={isDarkMode ? 'โหมดสว่าง' : 'โหมดกลางคืน'}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0e1525] text-slate-700 dark:text-slate-200 shrink-0 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-blue-600"
                 >
                   {isDarkMode ? (
-                    <>
-                      <Sun className="h-4 w-4 text-amber-400" />
-                      โหมดสว่าง
-                    </>
+                    <Sun className="h-4 w-4 text-amber-400" />
                   ) : (
-                    <>
-                      <Moon className="h-4 w-4 text-slate-600" />
-                      โหมดกลางคืน
-                    </>
+                    <Moon className="h-4 w-4 text-slate-600 dark:text-slate-300" />
                   )}
                 </button>
               </div>
@@ -464,83 +465,106 @@ export default function App() {
           {/* Clean Minimal Title (Studio/Preview mode only) + Web Mode Chart Switcher + Night Mode Toggle */}
           <div
             className={`${
-              isWebMode ? 'mb-5' : 'mb-7'
-            } flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between`}
+              isWebMode
+                ? 'mb-2.5 flex items-center justify-between gap-2'
+                : 'mb-7 flex items-start justify-between gap-2.5 sm:items-end'
+            }`}
           >
             {!isWebMode && (
-              <div>
+              <div className="min-w-0 flex-1">
                 <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl text-balance">
                   {activeSection === 't01'
-                    ? 'GB · กราฟ M15 CISD + M1 Stoch(15,3,3) + M5'
+                    ? `NBG · ${selectedSymbol} (${SYMBOL_SPECS[selectedSymbol].shortLabel}) · M15 CISD + M1 Stoch`
+                    : activeSection === 'h4'
+                    ? `NBG · ${selectedSymbol} กราฟ H4 (CISD ดูอย่างเดียว ไม่แจ้งเตือน)`
                     : activeSection === 'm1'
-                    ? 'GB · Stoch(15,3,3) M1'
+                    ? `NBG · ${selectedSymbol} Stoch(15,3,3) M1`
                     : activeSection === 'mtf'
-                    ? 'GB · สรุปสถานะ M15 CISD & M1 Stoch'
+                    ? `NBG · ${selectedSymbol} สรุปสถานะ H4 & M15 CISD`
                     : activeSection === 'telegram'
-                    ? 'เชื่อมต่อ Telegram แจ้งเตือน GB'
-                    : `GB · CISD Timeframe ${cisdTimeframe}`}
+                    ? 'เชื่อมต่อ Telegram แจ้งเตือน NBG'
+                    : `NBG · ${selectedSymbol} CISD Timeframe ${cisdTimeframe}`}
                 </h1>
                 <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
-                  {SECTION_DESCRIPTIONS[activeSection]}
+                  {activeSection === 'h4'
+                    ? `กราฟ ${selectedSymbol} Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)`
+                    : activeSection === 'm1'
+                    ? `กราฟ ${selectedSymbol} Timeframe M1 พร้อม Stoch(15,3,3) แจ้งเตือนปิด > 80 / < 20 ครั้งเดียวต่อฝั่ง`
+                    : SECTION_DESCRIPTIONS[activeSection]}
                 </p>
               </div>
             )}
 
             {isWebMode &&
               (activeSection === 't01' ||
+                activeSection === 'h4' ||
                 activeSection === 'm15' ||
                 activeSection === 'm1' ||
                 activeSection === 'mtf') && (
-                <div className="inline-flex flex-wrap items-center gap-1 self-start rounded-lg bg-slate-200/75 dark:bg-slate-900/90 dark:border dark:border-slate-800 p-1">
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection('t01')}
-                    className={`h-9 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition-colors ${
-                      activeSection === 't01'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    M15 + M1 + M5
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection('m15')}
-                    className={`h-9 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition-colors ${
-                      activeSection === 'm15'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    CISD ({cisdTimeframe})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection('m1')}
-                    className={`h-9 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition-colors ${
-                      activeSection === 'm1'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    Stoch M1
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection('mtf')}
-                    className={`h-9 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition-colors ${
-                      activeSection === 'mtf'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    สถานะ M15/M1
-                  </button>
+                <div className="w-full sm:w-auto">
+                  <div className="grid grid-cols-6 gap-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-1 sm:inline-flex sm:items-center">
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('t01')}
+                      className={`col-span-2 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                        activeSection === 't01'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      M15 + M1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('h4')}
+                      className={`col-span-2 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                        activeSection === 'h4'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      กราฟ H4
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('m15')}
+                      className={`col-span-2 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                        activeSection === 'm15'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      CISD ({cisdTimeframe})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('m1')}
+                      className={`col-span-3 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                        activeSection === 'm1'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      Stoch M1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('mtf')}
+                      className={`col-span-3 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                        activeSection === 'mtf'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      สถานะ H4/M15
+                    </button>
+                  </div>
                 </div>
               )}
 
             {(!isWebMode ||
               activeSection === 't01' ||
+              activeSection === 'h4' ||
               activeSection === 'm15' ||
               activeSection === 'm1' ||
               activeSection === 'mtf') && (
@@ -549,58 +573,91 @@ export default function App() {
                 onClick={() => setIsDarkMode((d) => !d)}
                 aria-pressed={isDarkMode}
                 aria-label={isDarkMode ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดกลางคืน (Dark Mode)'}
-                className="inline-flex h-10 self-start sm:self-auto items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700/90 bg-white dark:bg-[#0e1525] px-3.5 text-[13px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/90 focus-visible:outline-2 focus-visible:outline-blue-600"
+                title={isDarkMode ? 'โหมดสว่าง' : 'โหมดกลางคืน'}
+                className={`ml-auto items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1525] text-slate-700 dark:text-slate-200 shrink-0 shadow-2xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/90 focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                  isWebMode ? 'hidden sm:inline-flex h-[46px] w-[46px]' : 'inline-flex h-9 w-9'
+                }`}
               >
                 {isDarkMode ? (
-                  <>
-                    <Sun className="h-4 w-4 text-amber-400" />
-                    โหมดสว่าง
-                  </>
+                  <Sun className="h-4 w-4 text-amber-400" />
                 ) : (
-                  <>
-                    <Moon className="h-4 w-4 text-slate-600" />
-                    โหมดกลางคืน
-                  </>
+                  <Moon className="h-4 w-4 text-slate-600 dark:text-slate-300" />
                 )}
               </button>
             )}
           </div>
 
-          {/* Asset Switcher (Gold XAUUSD · Bitcoin BTCUSD) for chart & status views */}
+          {/* Asset Switcher (US100 / BTCUSD Bitcoin / XAUUSD Gold) on chart & status views */}
           {(activeSection === 't01' ||
+            activeSection === 'h4' ||
             activeSection === 'm15' ||
             activeSection === 'm1' ||
             activeSection === 'mtf') && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="mb-4 flex items-center justify-between gap-2">
               <div
                 role="tablist"
                 aria-label="เลือกสินทรัพย์"
-                className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1525] p-1 shadow-xs"
+                className={`rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1525] p-1 shadow-2xs ${
+                  isWebMode
+                    ? 'grid flex-1 grid-cols-3 gap-1 sm:inline-flex sm:flex-initial sm:items-center'
+                    : 'inline-flex flex-wrap items-center gap-1'
+                }`}
               >
-                {TRADING_SYMBOL_ORDER.map((sym) => {
-                  const active = selectedSymbol === sym;
-                  const spec = SYMBOL_SPECS[sym];
+                {ALL_TRADING_SYMBOLS.map((sym) => {
+                  const symSpec = SYMBOL_SPECS[sym];
+                  const isActive = selectedSymbol === sym;
                   return (
                     <button
-                      key={`asset-tab-${sym}`}
+                      key={sym}
                       type="button"
                       role="tab"
-                      aria-selected={active}
-                      onClick={() => handleSelectSymbol(sym)}
-                      className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
-                        active
+                      aria-selected={isActive}
+                      onClick={() => setSelectedSymbol(sym)}
+                      className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
+                        isActive
                           ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
-                      <span>{spec.thaiName}</span>
+                      <span>{sym}</span>
+                      {!isWebMode && sym !== 'US100' && (
+                        <span
+                          className={`text-[11px] font-medium ${
+                            isActive
+                              ? 'text-slate-200 dark:text-blue-100'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                        >
+                          · {symSpec.shortLabel}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
-              <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                {SYMBOL_SPECS[selectedSymbol].brokerSymbol} · {SYMBOL_SPECS[selectedSymbol].label}
-              </span>
+
+              {isWebMode && (
+                <button
+                  type="button"
+                  onClick={() => setIsDarkMode((d) => !d)}
+                  aria-pressed={isDarkMode}
+                  aria-label={isDarkMode ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดกลางคืน (Dark Mode)'}
+                  title={isDarkMode ? 'โหมดสว่าง' : 'โหมดกลางคืน'}
+                  className="inline-flex sm:hidden h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1525] text-slate-700 dark:text-slate-200 shadow-2xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/90 focus-visible:outline-2 focus-visible:outline-blue-600"
+                >
+                  {isDarkMode ? (
+                    <Sun className="h-4 w-4 text-amber-400" />
+                  ) : (
+                    <Moon className="h-4 w-4 text-slate-600 dark:text-slate-300" />
+                  )}
+                </button>
+              )}
+
+              {!isWebMode && (
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                  {SYMBOL_SPECS[selectedSymbol].brokerLabel} · {SYMBOL_SPECS[selectedSymbol].label}
+                </span>
+              )}
             </div>
           )}
 
@@ -632,16 +689,26 @@ export default function App() {
                 telegramSyncedReady={telegramSyncedReady}
                 isWebMode={isWebMode}
                 splitRole="combined_bottom"
-                combinedM5Slot={
-                  <M5CandleChartView
-                    key={`m5-combined-bottom-${selectedSymbol}`}
-                    symbol={selectedSymbol}
-                    isWebMode={isWebMode}
-                    splitRole="combined_bottom"
-                  />
-                }
               />
             </div>
+          )}
+
+          {activeSection === 'h4' && (
+            <M15CisdChartView
+              key={`cisd-h4-${selectedSymbol}`}
+              symbol={selectedSymbol}
+              customPrefix={mql5Config.customPrefix}
+              onSignalDetected={handleSignalDetected}
+              recentSignals={signals}
+              onGoToSheets={() => setActiveSection('sheets')}
+              onGoToTelegram={() => setActiveSection('telegram')}
+              telegramSyncedReady={telegramSyncedReady}
+              isWebMode={isWebMode}
+              timeframe="H4"
+              onOpenStatusWindow={() => setActiveSection('mtf')}
+              disableAlerts={true}
+              onGoToM15={() => setActiveSection('t01')}
+            />
           )}
 
           {activeSection === 'm1' && (
@@ -678,12 +745,12 @@ export default function App() {
             <MultiTimeframeStatusWindow
               key={`mtf-${selectedSymbol}`}
               symbol={selectedSymbol}
-              selectedTimeframe="M1"
+              selectedTimeframe="H4"
               onSelectTimeframeForChart={(tf) => {
-                if (tf === 'M1') {
-                  setActiveSection('m1');
+                if (tf === 'H4') {
+                  setActiveSection('h4');
                 } else {
-                  setCisdTimeframe(tf);
+                  setCisdTimeframe('M15');
                   setActiveSection('m15');
                 }
               }}
@@ -728,17 +795,15 @@ export default function App() {
           <footer className="border-t border-slate-200/80 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] py-5 transition-colors duration-200">
             <div className="mx-auto flex max-w-6xl items-center justify-between px-4 text-xs text-slate-500 dark:text-slate-400 sm:px-6 lg:px-8">
               <span className="inline-flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
-                <span className="inline-flex h-6 w-6 shrink-0 overflow-hidden rounded-md bg-[#deb549] ring-1 ring-amber-400/50 dark:ring-amber-500/40">
-                  <img
-                    src={gbLogoImg}
-                    alt="โลโก้ GB"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover scale-115"
-                  />
-                </span>
-                GB
+                <img
+                  src={nbgLogoImg}
+                  alt="โลโก้ NBG"
+                  referrerPolicy="no-referrer"
+                  className="h-6 w-6 rounded-md bg-[#2b0a6b] object-cover ring-1 ring-purple-400/40 dark:ring-purple-500/40"
+                />
+                NBG
               </span>
-              <span>XAUUSD · BTCUSD · CISD M15 · Stoch(15,3,3) M1</span>
+              <span>US100 · BTCUSD · XAUUSD · CISD M15 · Stoch(15,3,3) M1</span>
             </div>
           </footer>
         )}

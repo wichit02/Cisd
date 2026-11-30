@@ -49,14 +49,13 @@ import {
 export type StochM1DirectionFilter = 'both' | 'over80_only' | 'under20_only';
 
 interface StochM1ChartViewProps {
-  symbol?: TradingSymbol;
   customPrefix: string;
   onSignalDetected: (record: SignalLogRecord) => void;
   onGoToTelegram: () => void;
   telegramSyncedReady?: boolean | null;
   isWebMode?: boolean;
   splitRole?: 'combined_bottom';
-  combinedM5Slot?: React.ReactNode;
+  symbol?: TradingSymbol;
 }
 
 export interface T01StateSnapshot {
@@ -140,14 +139,13 @@ function markGlobalAlertedLiveBarKey(key: string) {
 }
 
 export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
-  symbol = 'XAUUSD',
   customPrefix,
   onSignalDetected,
   onGoToTelegram,
   telegramSyncedReady,
   isWebMode = false,
   splitRole,
-  combinedM5Slot,
+  symbol = 'US100',
 }) => {
   const isCombinedBottom = splitRole === 'combined_bottom';
   const spec = SYMBOL_SPECS[symbol];
@@ -188,6 +186,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const [serverTelegramMode, setServerTelegramMode] = useState<'always' | 'fallback'>(
     'always'
   );
+  const [serverTelegramSenderEnabled, setServerTelegramSenderEnabled] = useState<boolean>(true);
+  const [serverGithubSyncActive, setServerGithubSyncActive] = useState<boolean>(false);
+  const [serverLabel, setServerLabel] = useState<string>('');
+  const [togglingTelegramSender, setTogglingTelegramSender] = useState<boolean>(false);
   const [serverSubscribersCount, setServerSubscribersCount] = useState<number>(0);
   const [serverLastCheckedAt, setServerLastCheckedAt] = useState<string | null>(null);
   const [togglingServerMonitor, setTogglingServerMonitor] = useState(false);
@@ -372,6 +374,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (data.telegramMode === 'always' || data.telegramMode === 'fallback') {
         setServerTelegramMode(data.telegramMode);
       }
+      if (typeof data.telegramSenderEnabled === 'boolean') {
+        setServerTelegramSenderEnabled(data.telegramSenderEnabled);
+      }
+      if (typeof data.githubAutoSyncActive === 'boolean') {
+        setServerGithubSyncActive(data.githubAutoSyncActive);
+      }
+      if (typeof data.serverLabel === 'string') {
+        setServerLabel(data.serverLabel);
+      }
       if (typeof data.subscribersCount === 'number') {
         setServerSubscribersCount(data.subscribersCount);
       }
@@ -416,7 +427,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       trigger10sSound(signal);
 
       setLatestAlertBanner(
-        `${mode === 'sim' ? '[จำลอง] ' : ''}ท่า T01 ${signal}${roundTag} · ${condLabel} (${stochK.toFixed(
+        `${mode === 'sim' ? '[จำลอง] ' : ''}${symbol} · ${signal === 'BUY' ? '🟢 Stoch ปิด 20' : '🔴 Stoch ปิด 80'} (${signal}${roundTag}) · ${condLabel} (${stochK.toFixed(
           2
         )}) · ปิด ${closePrice.toFixed(spec.digits)} (${timeLabel})`
       );
@@ -821,6 +832,26 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     }
   };
 
+  const handleToggleTelegramSender = async () => {
+    const next = !serverTelegramSenderEnabled;
+    setTogglingTelegramSender(true);
+    try {
+      const res = await fetch('/api/monitor/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telegramSenderEnabled: next }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setServerTelegramSenderEnabled(Boolean(data.telegramSenderEnabled));
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setTogglingTelegramSender(false);
+    }
+  };
+
   const handleEnableMobileNotify = async () => {
     unlockAudioAlert();
     setMobileNotifyBusy(true);
@@ -850,14 +881,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (!pushedViaServer) {
         await showLocalMobileNotification({
           title: `เปิดแจ้งเตือน ท่า T01 (${symbol} M15 + M1) สำเร็จ`,
-          body: 'เซิร์ฟเวอร์พร้อมแจ้งเตือนเมื่อครบ Step 1 M15 CISD + Step 2 M1 Stoch (<20 / >80)',
+          body: `เซิร์ฟเวอร์พร้อมแจ้งเตือน ${symbol} เมื่อครบ Step 1 M15 CISD + Step 2 M1 Stoch (<20 / >80)`,
           tag: `stoch-mobile-ready-${Date.now()}`,
-          url: `/?tab=m1&symbol=${symbol}`,
+          url: `/?tab=m1&symbol=${encodeURIComponent(symbol)}`,
         });
       }
 
       setMobileNotifySuccess(
-        'เปิดแจ้งเตือนเข้ามือถือและทดสอบส่งข้อความสำเร็จแล้ว พร้อมรับสัญญาณ ท่า T01'
+        `เปิดแจ้งเตือนเข้ามือถือและทดสอบส่งข้อความสำเร็จแล้ว พร้อมรับสัญญาณ ท่า T01 (${symbol})`
       );
       void syncServerMonitorStatus();
     } catch (err: any) {
@@ -869,9 +900,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         setMobileNotifyReady(true);
         const shown = await showLocalMobileNotification({
           title: `เปิดแจ้งเตือน ท่า T01 (${symbol} M15 + M1) สำเร็จ`,
-          body: 'เซิร์ฟเวอร์พร้อมแจ้งเตือนเมื่อครบ Step 1 M15 CISD + Step 2 M1 Stoch (<20 / >80)',
+          body: `เซิร์ฟเวอร์พร้อมแจ้งเตือน ${symbol} เมื่อครบ Step 1 M15 CISD + Step 2 M1 Stoch (<20 / >80)`,
           tag: `stoch-mobile-ready-${Date.now()}`,
-          url: `/?tab=m1&symbol=${symbol}`,
+          url: `/?tab=m1&symbol=${encodeURIComponent(symbol)}`,
         });
         if (shown) {
           setMobileNotifySuccess('ส่งแจ้งเตือนทดสอบเข้าอุปกรณ์นี้สำเร็จแล้ว');
@@ -1163,13 +1194,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const svgW = 860;
   const priceTopY = 8;
   const priceH = 260;
-  const stochTopY = 280;
-  const stochH = 172;
+  const stochTopY = 278;
+  const stochH = 148;
   const xAxisY = stochTopY + stochH;
   const totalH = xAxisY + 26;
 
   const padL = 8;
-  const padR = 74;
+  const padR = 88;
   const plotLeft = padL;
   const plotRight = svgW - padR;
   const totalPlotW = plotRight - plotLeft;
@@ -1180,7 +1211,22 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
   useEffect(() => {
     userPannedChartRef.current = false;
-  }, [feedMode]);
+  }, [feedMode, symbol]);
+
+  useEffect(() => {
+    setHoveredIdx(null);
+    setLiveError(null);
+    simPlanRef.current = null;
+    setSimTickStep(0);
+    setFeedProvider(null);
+    setBrokerSymbolLabel('');
+    setLatestAlertBanner(null);
+    lastKnownClosedIsoRef.current = undefined;
+    liveBiasBarIsoRef.current = null;
+    liveWaitingResetRef.current = false;
+    activeLiveSideRef.current = null;
+    setSeriesState(generateInitialStochM1Series(symbol));
+  }, [symbol]);
 
   useEffect(() => {
     const container = chartScrollRef.current;
@@ -1216,7 +1262,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
   const stochToY = (val: number) => {
     const clamped = Math.max(0, Math.min(100, val));
-    return stochTopY + 20 + ((100 - clamped) / 100) * (stochH - 28);
+    return stochTopY + 14 + ((100 - clamped) / 100) * (stochH - 22);
   };
 
   const ma20Points = useMemo(() => {
@@ -1254,46 +1300,33 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const activeMa20Val = activeBar?.ma20 ?? null;
   const latestClosedM1Bar =
     visibleBars.length >= 2 ? visibleBars[visibleBars.length - 2] : null;
-  const telemetryMaBar = hoveredIdx !== null ? activeBar : latestClosedM1Bar;
-  const telemetryMaStatus: 'ABOVE' | 'BELOW' | null =
-    telemetryMaBar &&
-    telemetryMaBar.ma20 !== null &&
-    telemetryMaBar.ma20 !== undefined &&
-    Number.isFinite(telemetryMaBar.ma20)
-      ? telemetryMaBar.close > telemetryMaBar.ma20
-        ? 'ABOVE'
-        : telemetryMaBar.close < telemetryMaBar.ma20
-        ? 'BELOW'
-        : null
-      : null;
 
-  const maCloseMarkers = useMemo(() => {
+  const { maCloseMarkers, maSwitchByIso } = useMemo(() => {
     const out: Array<{
       idx: number;
       timestampIso: string;
       side: 'ABOVE' | 'BELOW';
-      isCross: boolean;
-      isLatestClosed: boolean;
       xCenter: number;
       yHigh: number;
       yLow: number;
     }> = [];
+    const switchMap = new Map<string, 'ABOVE' | 'BELOW'>();
     const span = chartMetrics.priceTop - chartMetrics.priceBottom;
-    if (!span || visibleBars.length < 2) return out;
+    if (!span || visibleBars.length < 2) {
+      return { maCloseMarkers: out, maSwitchByIso: switchMap };
+    }
     const toY = (p: number) =>
       priceTopY + 12 + ((chartMetrics.priceTop - p) / span) * (priceH - 24);
-    const lastClosedIdx = visibleBars.length - 2;
 
-    let lastConfirmedSide: 'ABOVE' | 'BELOW' | null = null;
-    for (let preIdx = 0; preIdx < visibleStartIdx; preIdx++) {
-      const preBar = seriesState.bars[preIdx];
-      if (!preBar || preBar.ma20 === null || preBar.ma20 === undefined || !Number.isFinite(preBar.ma20)) {
-        continue;
-      }
-      if (preBar.close > preBar.ma20) lastConfirmedSide = 'ABOVE';
-      else if (preBar.close < preBar.ma20) lastConfirmedSide = 'BELOW';
+    let currentMaSide: 'ABOVE' | 'BELOW' | null = null;
+    for (let i = 0; i < visibleStartIdx; i++) {
+      const b = seriesState.bars[i];
+      if (!b || b.ma20 === null || b.ma20 === undefined || !Number.isFinite(b.ma20)) continue;
+      if (b.close > b.ma20) currentMaSide = 'ABOVE';
+      else if (b.close < b.ma20) currentMaSide = 'BELOW';
     }
 
+    const lastClosedIdx = visibleBars.length - 2;
     for (let idx = 0; idx <= lastClosedIdx; idx++) {
       const bar = visibleBars[idx];
       if (bar.ma20 === null || bar.ma20 === undefined || !Number.isFinite(bar.ma20)) continue;
@@ -1301,22 +1334,26 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         bar.close > bar.ma20 ? 'ABOVE' : bar.close < bar.ma20 ? 'BELOW' : null;
       if (!side) continue;
 
-      const isCross = lastConfirmedSide !== null && side !== lastConfirmedSide;
-      lastConfirmedSide = side;
-      if (!isCross) continue;
+      if (currentMaSide === null) {
+        currentMaSide = side;
+        continue;
+      }
+      if (side === currentMaSide) {
+        continue;
+      }
 
+      currentMaSide = side;
+      switchMap.set(bar.timestampIso, side);
       out.push({
         idx,
         timestampIso: bar.timestampIso,
         side,
-        isCross: true,
-        isLatestClosed: idx === lastClosedIdx,
         xCenter: plotLeft + 6 + idx * slotW + slotW / 2,
         yHigh: toY(bar.high),
         yLow: toY(bar.low),
       });
     }
-    return out;
+    return { maCloseMarkers: out, maSwitchByIso: switchMap };
   }, [
     visibleBars,
     visibleStartIdx,
@@ -1328,19 +1365,25 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     slotW,
   ]);
 
+  const telemetryMaBar = hoveredIdx !== null ? activeBar : latestClosedM1Bar;
+  const telemetryMaStatus: 'ABOVE' | 'BELOW' | null = telemetryMaBar
+    ? maSwitchByIso.get(telemetryMaBar.timestampIso) ?? null
+    : null;
+
   const effectiveDisplaySide =
     feedMode === 'live' ? serverLastSide ?? seriesState.currentSide : seriesState.currentSide;
 
   return (
     <section className={isCombinedBottom ? 'flex flex-col gap-4' : 'space-y-5'}>
-      {/* Control Toolbar matching clean mobile/desktop layout */}
+      {/* Control Toolbar matching clean mobile/desktop layout (Studio/sim mode only; hidden on live web) */}
+      {!isWebMode && (
       <div
         className={`${
           isCombinedBottom ? 'order-3 ' : ''
         }rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] p-4 sm:p-5 space-y-3.5`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Live vs Sim Switch (M1 only, no M5 toggle) */}
+          {/* Live vs Sim Switch (M1 only) */}
           <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-900 p-1">
             <button
               type="button"
@@ -1553,6 +1596,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {simNoticeToast && (
         <div
@@ -1591,7 +1635,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               )}
               <span>
                 {alertToast.mode === 'sim' ? '[จำลอง] ' : '[กราฟจริง] '}
-                ท่า T01 {alertToast.side === 'UNDER_20' ? 'BUY' : 'SELL'} (รอบ {alertToast.t01Round}) ·{' '}
+                {symbol} · {alertToast.side === 'UNDER_20' ? '🟢 Stoch ปิด 20' : '🔴 Stoch ปิด 80'} (
+                {alertToast.side === 'UNDER_20' ? 'BUY' : 'SELL'} รอบ {alertToast.t01Round}) ·{' '}
                 {alertToast.side === 'UNDER_20' ? 'M15 ขึ้น + M1 < 20' : 'M15 ลง + M1 > 80'} (Stoch{' '}
                 {alertToast.stochK.toFixed(2)}) · ปิด {alertToast.price.toFixed(spec.digits)}
               </span>
@@ -1650,14 +1695,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         </div>
       )}
 
-      {/* Dark MT5 Chart Container + Stoch(15,3,3) Sub-Pane (+ optional M5 slot directly underneath) */}
+      {/* Dark MT5 Chart Container + Stoch(15,3,3) Sub-Pane */}
       <div className={isCombinedBottom ? 'order-1 flex flex-col' : undefined}>
       <div
         className={
           isCombinedBottom
-            ? combinedM5Slot
-              ? 'flex flex-col rounded-none border border-t-0 border-b-2 border-b-neutral-700 border-neutral-800 bg-[#05080f] p-3.5 sm:p-4 text-neutral-200 shadow-sm'
-              : 'flex flex-col rounded-t-none rounded-b-2xl border border-t-0 border-neutral-800 bg-[#05080f] p-3.5 sm:p-4 text-neutral-200 shadow-sm'
+            ? 'flex flex-col rounded-t-none rounded-b-2xl border border-t-0 border-neutral-800 bg-[#05080f] p-3.5 sm:p-4 text-neutral-200 shadow-sm'
             : 'flex flex-col rounded-2xl border border-slate-800 bg-[#05080f] p-3.5 sm:p-4 text-neutral-200 shadow-sm'
         }
       >
@@ -1816,25 +1859,21 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               <clipPath id="stoch-m1-price-clip">
                 <rect x={plotLeft} y={priceTopY} width={totalPlotW} height={priceH} />
               </clipPath>
-              <clipPath id="stoch-m1-pane-clip">
-                <rect x={plotLeft} y={stochTopY + 16} width={totalPlotW} height={stochH - 16} />
-              </clipPath>
-              <clipPath id="stoch-m1-over80-clip">
-                <rect
-                  x={plotLeft}
-                  y={stochTopY + 16}
-                  width={totalPlotW}
-                  height={Math.max(0, stochToY(80) - (stochTopY + 16))}
-                />
-              </clipPath>
-              <clipPath id="stoch-m1-under20-clip">
-                <rect
-                  x={plotLeft}
-                  y={stochToY(20)}
-                  width={totalPlotW}
-                  height={Math.max(0, xAxisY - stochToY(20))}
-                />
-              </clipPath>
+              <linearGradient
+                id="stoch-m1-zone-gradient"
+                gradientUnits="userSpaceOnUse"
+                x1={0}
+                y1={stochToY(100)}
+                x2={0}
+                y2={stochToY(0)}
+              >
+                <stop offset="0%" stopColor="#fb7185" />
+                <stop offset="20%" stopColor="#fb7185" />
+                <stop offset="20%" stopColor="#14b8a6" />
+                <stop offset="80%" stopColor="#14b8a6" />
+                <stop offset="80%" stopColor="#22c55e" />
+                <stop offset="100%" stopColor="#22c55e" />
+              </linearGradient>
             </defs>
             <rect x={0} y={0} width={svgW} height={totalH} fill="#05080f" />
 
@@ -2018,14 +2057,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               />
             )}
 
-            {/* MA(20) Close Symbols: ▲ Emerald (Closed Above MA) / ▼ Rose (Closed Below MA) */}
+            {/* MA(20) Side-Switch Close Symbols ONLY: ▲ Emerald (Switched Above MA) / ▼ Rose (Switched Below MA) */}
             {maCloseMarkers.map((m) => {
               const isAbove = m.side === 'ABOVE';
               const yArrow = isAbove
                 ? Math.min(priceTopY + priceH - 10, m.yLow + 9)
                 : Math.max(priceTopY + 10, m.yHigh - 9);
               const fillColor = isAbove ? '#22c55e' : '#f43f5e';
-              const ringColor = isAbove ? '#4ade80' : '#fb7185';
               const trianglePoints = isAbove
                 ? `${(m.xCenter - 4).toFixed(1)},${(yArrow + 3.5).toFixed(1)} ${m.xCenter.toFixed(
                     1
@@ -2037,55 +2075,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   )},${(yArrow + 3.5).toFixed(1)} ${(m.xCenter + 4).toFixed(1)},${(
                     yArrow - 3.5
                   ).toFixed(1)}`;
-              const pillX = Math.min(plotRight - 102, m.xCenter + 12);
-              const pillY = Math.min(Math.max(yArrow - 9, priceTopY + 6), priceTopY + priceH - 22);
 
               return (
                 <g key={`ma-close-${m.timestampIso}-${m.idx}`} pointerEvents="none">
-                  {m.isLatestClosed && (
-                    <circle
-                      cx={m.xCenter}
-                      cy={yArrow}
-                      r={7}
-                      fill="none"
-                      stroke={ringColor}
-                      strokeWidth="1.2"
-                      opacity={0.75}
-                    />
-                  )}
                   <polygon
                     points={trianglePoints}
                     fill={fillColor}
                     stroke="#05080f"
                     strokeWidth="1"
-                    opacity={m.isCross || m.isLatestClosed ? 1 : 0.75}
                   />
-                  {m.isLatestClosed && (
-                    <g transform={`translate(${pillX.toFixed(1)}, ${pillY.toFixed(1)})`}>
-                      <rect
-                        x={0}
-                        y={0}
-                        width={96}
-                        height={18}
-                        rx={4}
-                        fill={isAbove ? '#052e16' : '#4c0519'}
-                        fillOpacity={0.92}
-                        stroke={fillColor}
-                        strokeWidth="1"
-                      />
-                      <text
-                        x={48}
-                        y={12.5}
-                        textAnchor="middle"
-                        fontSize="10.5"
-                        fontWeight="600"
-                        fill={isAbove ? '#86efac' : '#fda4af'}
-                        className="font-sans"
-                      >
-                        {isAbove ? '▲ ปิดเหนือ MA' : '▼ ปิดต่ำกว่า MA'}
-                      </text>
-                    </g>
-                  )}
                 </g>
               );
             })}
@@ -2159,13 +2157,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               strokeWidth="1"
             />
 
-            {/* Stoch(15,3,3) Shaded >80 Overbought & <20 Oversold Zones */}
+            {/* Stoch(15,3,3) Zone Shading (>80 Overbought Rose, <20 Oversold Emerald) */}
             <rect
               x={plotLeft}
               y={stochToY(100)}
               width={totalPlotW}
               height={Math.max(0, stochToY(80) - stochToY(100))}
-              fill="#fb7185"
+              fill="#f43f5e"
               fillOpacity={0.11}
             />
             <rect
@@ -2173,14 +2171,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               y={stochToY(20)}
               width={totalPlotW}
               height={Math.max(0, stochToY(0) - stochToY(20))}
-              fill="#34d399"
+              fill="#10b981"
               fillOpacity={0.11}
             />
 
             {/* Stoch(15,3,3) Sub-pane Label */}
             <text
               x={plotLeft + 8}
-              y={stochTopY + 13}
+              y={stochTopY + 12}
               fontSize="11.5"
               fill="#94a3b8"
               className="font-sans"
@@ -2189,36 +2187,35 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               <tspan
                 fill={
                   activeStochVal !== null && activeStochVal > 80
-                    ? '#fda4af'
+                    ? '#fb7185'
                     : activeStochVal !== null && activeStochVal < 20
-                    ? '#86efac'
+                    ? '#4ade80'
                     : '#2dd4bf'
                 }
-                fontWeight="700"
+                fontWeight="600"
                 className="font-mono tabular-nums"
               >
                 {activeStochVal !== null ? activeStochVal.toFixed(2) : ''}
               </tspan>
             </text>
 
-            {/* Subtle 50.00 midline */}
+            {/* Stoch 50.00 Midline */}
             <line
               x1={plotLeft}
               y1={stochToY(50)}
               x2={plotRight}
               y2={stochToY(50)}
-              stroke="#1e293b"
-              strokeWidth="1"
+              stroke="#334155"
+              strokeWidth="0.9"
               strokeDasharray="2 4"
               opacity={0.75}
             />
 
-            {/* Prominent Stoch 80.00 & 20.00 Horizontal Lines + Clear Right-Axis Labels */}
+            {/* Stoch 80.00 (Coral Pink) & 20.00 (Emerald Green) Horizontal Dashed Lines */}
             {[80, 20].map((level) => {
               const yLvl = stochToY(level);
               const isUpper = level === 80;
-              const lineColor = isUpper ? '#fb7185' : '#4ade80';
-              const labelColor = isUpper ? '#fda4af' : '#86efac';
+              const lvlColor = isUpper ? '#fb7185' : '#22c55e';
               return (
                 <g key={`stoch-lvl-${level}`}>
                   <line
@@ -2226,25 +2223,16 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     y1={yLvl}
                     x2={plotRight}
                     y2={yLvl}
-                    stroke={lineColor}
-                    strokeOpacity={0.85}
-                    strokeWidth="1.6"
-                    strokeDasharray="6 3"
-                  />
-                  <line
-                    x1={plotRight}
-                    y1={yLvl}
-                    x2={plotRight + 4}
-                    y2={yLvl}
-                    stroke={lineColor}
-                    strokeWidth="1.4"
+                    stroke={lvlColor}
+                    strokeWidth="1.35"
+                    strokeDasharray="4 4"
+                    opacity={0.9}
                   />
                   <text
                     x={plotRight + 8}
-                    y={yLvl + 4}
-                    fontSize="11.5"
-                    fontWeight="700"
-                    fill={labelColor}
+                    y={yLvl + 3.5}
+                    fontSize="11"
+                    fill={lvlColor}
                     className="font-mono tabular-nums"
                   >
                     {level.toFixed(2)}
@@ -2253,89 +2241,54 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               );
             })}
 
-            {/* Stoch %K Base Teal Line + Bright Rose (>80) & Bright Emerald (<20) Clipped Overlays */}
+            {/* Stoch %K Line (Coral Pink >80, Teal 20-80, Emerald Green <20) */}
             {stochKPoints && (
-              <>
-                <polyline
-                  fill="none"
-                  stroke="#14b8a6"
-                  strokeWidth="1.9"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  clipPath="url(#stoch-m1-pane-clip)"
-                  points={stochKPoints}
-                />
-                <polyline
-                  fill="none"
-                  stroke="#fb7185"
-                  strokeWidth="2.6"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  clipPath="url(#stoch-m1-over80-clip)"
-                  points={stochKPoints}
-                />
-                <polyline
-                  fill="none"
-                  stroke="#4ade80"
-                  strokeWidth="2.6"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  clipPath="url(#stoch-m1-under20-clip)"
-                  points={stochKPoints}
-                />
-              </>
+              <polyline
+                fill="none"
+                stroke="url(#stoch-m1-zone-gradient)"
+                strokeWidth="2.1"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                points={stochKPoints}
+              />
             )}
 
             {/* Single Side-Switch Dots ONLY on closed switch bars (Red = >80, Green = <20; active T01 entry side gets outer highlight) */}
-            {(() => {
-              let latestSwitchVisibleIdx = -1;
-              visibleBars.forEach((b, i) => {
-                if (b.stochSwitchSide && b.stochK !== null) {
-                  latestSwitchVisibleIdx = i;
-                }
-              });
-
-              return visibleBars.map((bar, idx) => {
-                if (!bar.stochSwitchSide || bar.stochK === null) return null;
-                const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
-                const yDot = stochToY(bar.stochK);
-                const isOver80 = bar.stochSwitchSide === 'OVER_80';
-                const activeBias =
-                  feedMode === 'live' ? t01State?.activeBias ?? null : simBias;
-                const matchesActiveBias =
-                  (activeBias === 'BUY' && !isOver80) ||
-                  (activeBias === 'SELL' && isOver80);
-                const isLatestSwitch = idx === latestSwitchVisibleIdx;
-                const dotColor = isOver80 ? '#ef4444' : '#22c55e';
-                const ringColor = isOver80 ? '#fda4af' : '#86efac';
-
-                return (
-                  <g key={`switch-dot-${bar.timestampIso}-${idx}`}>
-                    {(matchesActiveBias || isLatestSwitch) && (
-                      <circle
-                        cx={xCenter}
-                        cy={yDot}
-                        r={isLatestSwitch ? 8.2 : 6.8}
-                        fill={isOver80 ? '#ef4444' : '#22c55e'}
-                        fillOpacity={isLatestSwitch ? 0.18 : 0.08}
-                        stroke={ringColor}
-                        strokeWidth={isLatestSwitch ? '1.6' : '1.3'}
-                        opacity={0.95}
-                      />
-                    )}
+            {visibleBars.map((bar, idx) => {
+              if (!bar.stochSwitchSide || bar.stochK === null) return null;
+              const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
+              const yDot = stochToY(bar.stochK);
+              const isOver80 = bar.stochSwitchSide === 'OVER_80';
+              const activeBias =
+                feedMode === 'live' ? t01State?.activeBias ?? null : simBias;
+              const matchesActiveBias =
+                (activeBias === 'BUY' && !isOver80) ||
+                (activeBias === 'SELL' && isOver80);
+              return (
+                <g key={`switch-dot-${bar.timestampIso}-${idx}`}>
+                  {matchesActiveBias && (
                     <circle
                       cx={xCenter}
                       cy={yDot}
-                      r={matchesActiveBias || isLatestSwitch ? 4.8 : 3.8}
-                      fill={dotColor}
-                      stroke="#05080f"
+                      r={6.8}
+                      fill="none"
+                      stroke={isOver80 ? '#fda4af' : '#86efac'}
                       strokeWidth="1.5"
-                      opacity={matchesActiveBias || isLatestSwitch || !activeBias ? 1 : 0.78}
+                      opacity={0.9}
                     />
-                  </g>
-                );
-              });
-            })()}
+                  )}
+                  <circle
+                    cx={xCenter}
+                    cy={yDot}
+                    r={matchesActiveBias ? 4.0 : 3.2}
+                    fill={isOver80 ? '#ff2e4c' : '#22c55e'}
+                    stroke="#05080f"
+                    strokeWidth="1.3"
+                    opacity={matchesActiveBias || !activeBias ? 1 : 0.7}
+                  />
+                </g>
+              );
+            })}
 
             {/* Bottom X-axis line */}
             <line
@@ -2349,10 +2302,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           </svg>
         </div>
       </div>
-      {isCombinedBottom && combinedM5Slot}
       </div>
 
-      {/* Bottom Alert Status Card matching reference screenshot */}
+      {/* Bottom Alert Status Card matching reference screenshot (Studio/sim mode only; hidden on live web) */}
+      {!isWebMode && (
       <div
         className={`${
           isCombinedBottom ? 'order-4 ' : ''
@@ -2361,7 +2314,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
             <Smartphone className="h-4 w-4 text-slate-700 dark:text-slate-300" />
-            <span>แจ้งเตือน ท่า T01 (M15 CISD + M1 Stoch)</span>
+            <span>แจ้งเตือน ท่า T01 · {symbol} (M15 CISD + M1 Stoch)</span>
           </div>
           <span className="font-mono text-xs font-medium text-slate-500 dark:text-slate-400">
             {feedMode === 'live' ? 'Live M1' : 'Sim M1'}
@@ -2428,7 +2381,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               }`}
             />
             <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-              เซิร์ฟเวอร์เฝ้ากราฟ ท่า T01 (M15 + M1) อัตโนมัติ
+              เซิร์ฟเวอร์เฝ้ากราฟ {symbol} ท่า T01 (M15 + M1) อัตโนมัติ
             </span>
           </div>
 
@@ -2489,32 +2442,76 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         )}
 
         {/* Telegram Connection Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-0.5">
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-500 dark:text-slate-400">Telegram:</span>
-            <span
-              className={`font-semibold ${
-                effectiveTelegramConfigured
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-amber-700 dark:text-amber-400'
-              }`}
-            >
-              {effectiveTelegramConfigured
-                ? serverTelegramMode === 'always'
+        <div className="space-y-2 pt-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-slate-500 dark:text-slate-400">Telegram:</span>
+              <span
+                className={`font-semibold ${
+                  !effectiveTelegramConfigured
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : serverTelegramSenderEnabled
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {!effectiveTelegramConfigured
+                  ? 'ยังไม่ใส่ Bot Token (แชท 8217822307)'
+                  : !serverTelegramSenderEnabled
+                  ? 'ปิดส่งจากเครื่องนี้แล้ว (กันซ้ำ)'
+                  : serverTelegramMode === 'always'
                   ? 'เชื่อมต่อแล้ว (ส่งทุกสัญญาณ)'
-                  : 'เชื่อมต่อแล้ว (สำรอง)'
-                : 'ยังไม่ใส่ Bot Token (แชท 8217822307)'}
-            </span>
+                  : 'เชื่อมต่อแล้ว (สำรอง)'}
+              </span>
+              {serverLabel && (
+                <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                  {serverLabel}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3">
+              {effectiveTelegramConfigured && (
+                <button
+                  type="button"
+                  disabled={togglingTelegramSender}
+                  onClick={() => void handleToggleTelegramSender()}
+                  className={`inline-flex h-7 items-center rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                    serverTelegramSenderEnabled
+                      ? 'border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-950/45 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                      : 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/45 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                  }`}
+                >
+                  {togglingTelegramSender
+                    ? 'กำลังสลับ...'
+                    : serverTelegramSenderEnabled
+                    ? 'ปิดส่งจากเครื่องนี้'
+                    : 'เปิดส่งจากเครื่องนี้'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onGoToTelegram}
+                className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                <Send className="h-3.5 w-3.5" />
+                ตั้งค่า Telegram
+              </button>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onGoToTelegram}
-            className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-          >
-            <Send className="h-3.5 w-3.5" />
-            ตั้งค่า Telegram
-          </button>
+          {effectiveTelegramConfigured && serverTelegramSenderEnabled && serverGithubSyncActive && (
+            <p className="rounded-lg border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-950/40 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+              พบการซิงค์โค้ดขึ้น GitHub/Render อยู่ — หากเปิดเซิร์ฟเวอร์อื่น (เช่น Render หรือลิงก์แชร์) ใช้ Bot Token เดียวกันพร้อมกัน แนะนำกด <strong>&ldquo;ปิดส่งจากเครื่องนี้&rdquo;</strong> เพื่อป้องกันข้อความเข้า Telegram ซ้ำ 2 เด้ง
+            </p>
+          )}
+
+          {effectiveTelegramConfigured && !serverTelegramSenderEnabled && (
+            <p className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+              เครื่องนี้ ({serverLabel || 'AI Studio'}) ปิดการส่งเข้า Telegram แล้ว — หากใน Telegram ยังมีข้อความเด้งซ้ำหรือขึ้นหัวข้อเก่า (เช่น ท่า T01) แปลว่ายังมีเซิร์ฟเวอร์ตัวอื่น (เช่น ลิงก์แชร์ Shared Link เก่า หรือ Render อีกตัว) ถือ Bot Token เดิมอยู่ แนะนำกด <strong>/revoke</strong> ขอ Token ใหม่ใน @BotFather แล้วนำมาใส่เฉพาะเซิร์ฟเวอร์หลักตัวเดียวครับ
+            </p>
+          )}
         </div>
 
         {/* Secondary Channel: ntfy */}
@@ -2528,7 +2525,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 type="text"
                 value={ntfyTopic}
                 onChange={(e) => setNtfyTopic(e.target.value)}
-                placeholder={`เช่น ${symbol.toLowerCase()}-m1-alert`}
+                placeholder="เช่น us100-m1-alert"
                 className="h-9 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 font-mono text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-blue-600 focus:outline-none"
               />
               <button
@@ -2555,7 +2552,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               <span>
                 {serverSubscribersCount > 0
                   ? `อุปกรณ์รับ Web Push เชื่อมต่ออยู่ ${serverSubscribersCount} เครื่อง`
-                  : 'แจ้งเตือน 1 ครั้งต่อฝั่ง (>80 รอปิด <20 จึงจะเตือนซ้ำได้)'}
+                  : 'แจ้งเตือนทั้ง M15 CISD จบแท่ง และ M1 Stoch ท่า T01 (1 ครั้งต่อฝั่ง)'}
               </span>
               {serverLastCheckedAt && (
                 <span className="font-mono tabular-nums">
@@ -2573,6 +2570,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           </div>
         </details>
       </div>
+      )}
     </section>
   );
 };

@@ -51,10 +51,9 @@ import {
   showLocalMobileNotification,
   subscribeDeviceToWebPush,
 } from '../lib/webPushClient';
-import gbLogoImg from '../assets/images/gb_brand_logo_1795887936889.jpg';
+import nbgLogoImg from '../assets/images/nbg_brand_logo_1796057062348.jpg';
 
 interface M15CisdChartViewProps {
-  symbol?: TradingSymbol;
   customPrefix: string;
   onSignalDetected: (record: SignalLogRecord) => void;
   recentSignals: SignalLogRecord[];
@@ -68,6 +67,7 @@ interface M15CisdChartViewProps {
   disableAlerts?: boolean;
   onGoToM15?: () => void;
   splitRole?: 'combined_top';
+  symbol?: TradingSymbol;
 }
 
 interface LiveM15FeedResponse {
@@ -161,8 +161,17 @@ function formatTimeframeCountdown(timeframe: CisdTimeframe): string {
   return `${mm}:${ss}`;
 }
 
+const globalAlertedCisdLiveBars = new Set<string>();
+
+function markGlobalAlertedCisdBar(key: string) {
+  globalAlertedCisdLiveBars.add(key);
+  if (globalAlertedCisdLiveBars.size > 200) {
+    const first = globalAlertedCisdLiveBars.values().next().value;
+    if (first) globalAlertedCisdLiveBars.delete(first);
+  }
+}
+
 export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
-  symbol = 'XAUUSD',
   customPrefix,
   onSignalDetected,
   onGoToTelegram,
@@ -173,6 +182,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   disableAlerts = false,
   onGoToM15,
   splitRole,
+  symbol = 'US100',
 }) => {
   const isCombinedTop = splitRole === 'combined_top';
   const activeTimeframe: CisdTimeframe = controlledTimeframe ?? 'M15';
@@ -206,7 +216,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const [mobileNotifyHint, setMobileNotifyHint] = useState<string | null>(null);
   const [mobileNotifySuccess, setMobileNotifySuccess] = useState<string | null>(null);
   const [serverM15Enabled, setServerM15Enabled] = useState<boolean>(true);
-  const [serverM15Standalone, setServerM15Standalone] = useState<boolean>(false);
+  const [serverM15Standalone, setServerM15Standalone] = useState<boolean>(true);
   const [t01Bias, setT01Bias] = useState<'BUY' | 'SELL' | null>(null);
   const [t01WaitingReset, setT01WaitingReset] = useState<boolean>(false);
   const [t01RoundCount, setT01RoundCount] = useState<number>(0);
@@ -221,7 +231,10 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const [copiedBridgeUrl, setCopiedBridgeUrl] = useState(false);
   const [alertToast, setAlertToast] = useState<AlertToastFeedback | null>(null);
 
-  const serverM15StandaloneRef = useRef<boolean>(false);
+  const serverM15StandaloneRef = useRef<boolean>(true);
+  const isFetchingLiveRef = useRef<boolean>(false);
+  const onSignalDetectedRef = useRef(onSignalDetected);
+  onSignalDetectedRef.current = onSignalDetected;
 
   const countdownRef = useRef<number | null>(null);
   const tickFlashTimerRef = useRef<number | null>(null);
@@ -231,7 +244,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const simPlanRef = useRef<{ open: number; targetClose: number; step: number } | null>(null);
   const simStepFnRef = useRef<() => void>(() => {});
   const alertedLiveBarsRef = useRef<Set<string>>(new Set());
-  const lastKnownClosedIsoRef = useRef<Partial<Record<CisdTimeframe, string>>>({});
+  const lastKnownClosedIsoRef = useRef<Record<string, string>>({});
   const prevRolloverBucketRef = useRef<number | null>(null);
   const fetchLiveCisdBarsFnRef = useRef<
     (
@@ -425,15 +438,15 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
 
       if (!pushedViaServer) {
         await showLocalMobileNotification({
-          title: `เปิดแจ้งเตือน ${symbol} ${activeTimeframe} สำเร็จ`,
-          body: `เซิร์ฟเวอร์เฝ้ากราฟ ${symbol} ${activeTimeframe} อัตโนมัติพร้อมแจ้งเตือนเข้ามือถือเครื่องนี้แล้ว`,
+          title: `เปิดแจ้งเตือน ${symbol} M15 สำเร็จ`,
+          body: `เซิร์ฟเวอร์เฝ้ากราฟ ${symbol} M15 อัตโนมัติพร้อมแจ้งเตือนเข้ามือถือเครื่องนี้แล้ว`,
           tag: `cisd-mobile-ready-${Date.now()}`,
-          url: `/?tf=${activeTimeframe}&symbol=${symbol}`,
+          url: `/?tf=M15&symbol=${encodeURIComponent(symbol)}`,
         });
       }
 
       setMobileNotifySuccess(
-        `เปิดแจ้งเตือนเข้ามือถือและทดสอบส่งข้อความสำเร็จแล้ว พร้อมรับสัญญาณ ${symbol} ${activeTimeframe} อัตโนมัติ`
+        `เปิดแจ้งเตือนเข้ามือถือและทดสอบส่งข้อความสำเร็จแล้ว พร้อมรับสัญญาณ ${symbol} M15 อัตโนมัติ`
       );
       void syncServerMonitorStatus();
     } catch (err: any) {
@@ -444,10 +457,10 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       ) {
         setMobileNotifyReady(true);
         const shown = await showLocalMobileNotification({
-          title: `เปิดแจ้งเตือน ${symbol} ${activeTimeframe} สำเร็จ`,
-          body: `เซิร์ฟเวอร์เฝ้ากราฟ ${symbol} ${activeTimeframe} อัตโนมัติพร้อมแจ้งเตือนเข้ามือถือเครื่องนี้แล้ว`,
+          title: `เปิดแจ้งเตือน ${symbol} M15 สำเร็จ`,
+          body: `เซิร์ฟเวอร์เฝ้ากราฟ ${symbol} M15 อัตโนมัติพร้อมแจ้งเตือนเข้ามือถือเครื่องนี้แล้ว`,
           tag: `cisd-mobile-ready-${Date.now()}`,
-          url: `/?tf=${activeTimeframe}&symbol=${symbol}`,
+          url: `/?tf=M15&symbol=${encodeURIComponent(symbol)}`,
         });
         if (shown) {
           setMobileNotifySuccess('ส่งแจ้งเตือนทดสอบเข้าอุปกรณ์นี้สำเร็จแล้ว');
@@ -541,7 +554,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         );
       });
 
-      onSignalDetected({
+      onSignalDetectedRef.current({
         id: `${tf}-${sym}-${timestampIso}-${Math.random().toString(36).slice(2, 7)}`,
         timestamp: timeStr,
         symbol: sym,
@@ -558,16 +571,17 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         syncedToSheet: false,
       });
     },
-    [alertsDisabled, customPrefix, onSignalDetected, trigger10sSound]
+    [alertsDisabled, customPrefix, trigger10sSound]
   );
 
   useEffect(() => {
+    if (alertsDisabled) return;
     void syncServerMonitorStatus();
     const id = window.setInterval(() => {
       void syncServerMonitorStatus();
     }, 10000);
     return () => window.clearInterval(id);
-  }, [syncServerMonitorStatus]);
+  }, [alertsDisabled, syncServerMonitorStatus]);
 
   const fetchLiveCisdBars = useCallback(
     async (
@@ -575,6 +589,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       targetTf: CisdTimeframe,
       options?: { updateChart?: boolean; fresh?: boolean; showSpinner?: boolean }
     ) => {
+      if (isFetchingLiveRef.current && !options?.fresh) return;
+      isFetchingLiveRef.current = true;
       const updateChart = options?.updateChart ?? true;
       const freshParam = options?.fresh ? '&fresh=1' : '';
       const showSpinner = options?.showSpinner ?? false;
@@ -614,13 +630,15 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
           const latestClosedBar = data.bars[data.bars.length - 2];
           const priorClosedBar = data.bars[data.bars.length - 3];
           if (latestClosedBar) {
-            const prevClosedIso = lastKnownClosedIsoRef.current[targetTf];
-            lastKnownClosedIsoRef.current[targetTf] = latestClosedBar.timestampIso;
+            const closedKey = `${targetSymbol}:${targetTf}`;
+            const prevClosedIso = lastKnownClosedIsoRef.current[closedKey];
+            lastKnownClosedIsoRef.current[closedKey] = latestClosedBar.timestampIso;
+            const isInitialSync = prevClosedIso === undefined;
             const isJustClosed =
-              prevClosedIso !== undefined && prevClosedIso !== latestClosedBar.timestampIso;
+              !isInitialSync && prevClosedIso !== latestClosedBar.timestampIso;
             const tfMinutes = CISD_TIMEFRAME_MAP[targetTf]?.minutes || 15;
             const candidates = isJustClosed
-              ? [latestClosedBar, priorClosedBar]
+              ? [priorClosedBar, latestClosedBar]
               : [latestClosedBar];
 
             for (const closedBar of candidates) {
@@ -630,7 +648,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
               const withinTimingWindow = isJustClosed
                 ? closeAgeMinutes <= tfMinutes * 2
-                : closeAgeMinutes >= -0.5 && closeAgeMinutes <= tfMinutes;
+                : closeAgeMinutes >= -0.5 && closeAgeMinutes <= 1.5;
 
               if (withinTimingWindow) {
                 const key = `${targetTf}-${targetSymbol}-${closedBar.timestampIso}-${closedBar.cisdSignal}`;
@@ -639,8 +657,13 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   (directionFilter === 'buy_only' && closedBar.cisdSignal === 'BUY') ||
                   (directionFilter === 'sell_only' && closedBar.cisdSignal === 'SELL');
 
-                if (shouldNotify && !alertedLiveBarsRef.current.has(key)) {
+                if (
+                  shouldNotify &&
+                  !alertedLiveBarsRef.current.has(key) &&
+                  !globalAlertedCisdLiveBars.has(key)
+                ) {
                   alertedLiveBarsRef.current.add(key);
+                  markGlobalAlertedCisdBar(key);
                   emitCisdAlert(
                     targetSymbol,
                     targetTf,
@@ -662,6 +685,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
           setLiveError(err?.message || `เชื่อมต่อฟีดกราฟจริง ${targetTf} ไม่สำเร็จ`);
         }
       } finally {
+        isFetchingLiveRef.current = false;
         if (updateChart) {
           setIsLoadingLive(false);
         }
@@ -1078,7 +1102,17 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
 
   useEffect(() => {
     userPannedChartRef.current = false;
-  }, [activeTimeframe, feedMode]);
+  }, [activeTimeframe, feedMode, symbol]);
+
+  useEffect(() => {
+    setHoveredIdx(null);
+    setLiveError(null);
+    simPlanRef.current = null;
+    setSimTickStep(0);
+    setFeedProvider(null);
+    setBrokerSymbolLabel('');
+    setSeriesState(generateInitialCisdSeries(symbol, activeTimeframe));
+  }, [symbol, activeTimeframe]);
 
   useEffect(() => {
     const container = chartScrollRef.current;
@@ -1122,18 +1156,16 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] text-slate-900 dark:text-slate-100 shadow-xs">
           <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
             <div className="flex items-center gap-3.5">
-              <span className="inline-flex h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[#deb549] ring-1 ring-amber-400/50 dark:ring-amber-500/40 shadow-xs">
-                <img
-                  src={gbLogoImg}
-                  alt="โลโก้ GB"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover scale-115"
-                />
-              </span>
+              <img
+                src={nbgLogoImg}
+                alt="โลโก้ NBG"
+                referrerPolicy="no-referrer"
+                className="h-12 w-12 shrink-0 rounded-xl bg-[#2b0a6b] object-cover ring-1 ring-purple-400/40 dark:ring-purple-500/40 shadow-xs"
+              />
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
-                    {alertsDisabled ? `GB · กราฟ ${activeTimeframe}` : 'GB'}
+                    {alertsDisabled ? `NBG · กราฟ ${activeTimeframe}` : 'NBG'}
                   </h2>
                   <span
                     className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ${
@@ -1159,14 +1191,15 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
             </div>
             <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 font-mono tabular-nums">
               <span className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5">
-                {spec.brokerSymbol} · {activeTimeframe}
+                {spec.brokerLabel} · {activeTimeframe}
               </span>
             </div>
           </div>
         </div>
       )}
 
-      {/* Control Toolbar */}
+      {/* Control Toolbar (Studio/sim mode only; hidden on live web) */}
+      {!isWebMode && (
       <div className="flex flex-col gap-3.5 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3.5">
           {/* Live vs Sim Switch */}
@@ -1183,38 +1216,42 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               <Radio className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               กราฟจริง {activeTimeframe}
             </button>
-            <button
-              type="button"
-              onClick={() => handleChangeFeedMode('sim')}
-              className={`h-9 rounded-md px-3.5 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                feedMode === 'sim'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              จำลอง {activeTimeframe}
-            </button>
+            {!isWebMode && (
+              <button
+                type="button"
+                onClick={() => handleChangeFeedMode('sim')}
+                className={`h-9 rounded-md px-3.5 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  feedMode === 'sim'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                จำลอง {activeTimeframe}
+              </button>
+            )}
           </div>
 
-          {/* Unboxed Asset Metadata */}
-          <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-400">
-            <span className="font-semibold text-slate-900 dark:text-slate-100">{symbol}</span>
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="font-medium text-amber-700 dark:text-amber-400">{activeTimeframe} · CISD</span>
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="text-slate-500 dark:text-slate-400">
-              {alertsDisabled ? 'ดูกราฟอย่างเดียว (ไม่แจ้งเตือน)' : spec.label}
-            </span>
-          </div>
+          {/* Unboxed Asset Metadata (hidden on live web mode) */}
+          {!isWebMode && (
+            <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-400">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">{symbol}</span>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <span className="font-medium text-amber-700 dark:text-amber-400">{activeTimeframe} · CISD</span>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <span className="text-slate-500 dark:text-slate-400">
+                {alertsDisabled ? 'ดูกราฟอย่างเดียว (ไม่แจ้งเตือน)' : spec.label}
+              </span>
+            </div>
+          )}
 
-          {onOpenStatusWindow && !isWebMode && !alertsDisabled && (
+          {onOpenStatusWindow && !isWebMode && (
             <button
               type="button"
               onClick={onOpenStatusWindow}
               className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-950/50 px-3 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0 transition-colors hover:bg-blue-100 dark:hover:bg-blue-900/60"
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              สถานะ M15/M1
+              สถานะ H4/M15
             </button>
           )}
         </div>
@@ -1276,7 +1313,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    unlockAudioAlert();
+                    if (!alertsDisabled) unlockAudioAlert();
                     setIsPlaying((p) => !p);
                   }}
                   className={`inline-flex h-10 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
@@ -1292,7 +1329,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    unlockAudioAlert();
+                    if (!alertsDisabled) unlockAudioAlert();
                     advanceBar();
                   }}
                   aria-label={`แท่งถัดไป ${activeTimeframe}`}
@@ -1397,6 +1434,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {!alertsDisabled && !isWebMode && telegramSyncedReady === false && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-950/45 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
@@ -1435,7 +1473,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               )}
               <span>
                 {alertToast.mode === 'sim' ? '[จำลอง] ' : '[กราฟจริง] '}
-                CISD {alertToast.timeframe} {alertToast.signal} · ราคาปิด {alertToast.price.toFixed(spec.digits)}
+                {symbol} · CISD {alertToast.timeframe} {alertToast.signal} · ราคาปิด {alertToast.price.toFixed(spec.digits)}
                 {alertToast.cisdLevel !== null ? ` (CISD ${alertToast.cisdLevel.toFixed(spec.digits)})` : ''}
               </span>
             </div>
@@ -1507,7 +1545,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-900 px-1 pb-2 text-xs">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="font-semibold text-[#1e90ff]">
-                {spec.brokerSymbol} · {activeTimeframe} · CISD
+                {spec.brokerLabel} · {activeTimeframe} · CISD
               </span>
               {feedMode === 'live' && (
                 <span className="inline-flex items-center gap-1.5 text-neutral-300">
@@ -1832,7 +1870,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 fill="#1e88e5"
                 className="font-sans"
               >
-                {spec.brokerSymbol}
+                {spec.brokerLabel}
                 <tspan fill="#9ca3af" fontWeight="400" fontSize="13">
                   {' '}
                   ▾ {activeTimeframe} (CISD)
@@ -1931,8 +1969,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
           </div>
       </div>
 
-      {/* Server Auto-Monitor M15 + One-Tap Mobile Push Card (hidden on M5 silent view & combined split view) */}
-      {!isCombinedTop && (alertsDisabled ? (
+      {/* Server Auto-Monitor M15 + One-Tap Mobile Push Card (Studio/sim mode only; hidden on live web) */}
+      {!isWebMode && !isCombinedTop && (alertsDisabled ? (
         <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-sky-500" />
@@ -1990,7 +2028,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
 
           <div className="rounded-xl bg-[#0d1629] dark:bg-[#080d1a] dark:border dark:border-slate-800 px-3.5 py-3 text-xs leading-relaxed text-slate-200">
             {serverM15Standalone ? (
-              'เปิดโหมดแจ้งเตือน M15 CISD แยกต่างหาก + ส่งต่อให้ M1 Stoch ท่า T01'
+              'เปิดแจ้งเตือน M15 CISD ทันทีเมื่อจบแท่ง + ส่งต่อให้ M1 Stoch ท่า T01'
             ) : t01Bias === 'BUY' ? (
               t01WaitingReset ? (
                 `Step 1 M15 CISD ขาขึ้น พร้อมแล้ว · แจ้งเตือน M1 < 20 รอบ ${t01RoundCount} แล้ว (รอ M1 > 80 รีเซ็ตรอบ ${
@@ -2145,7 +2183,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               </div>
               <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                 เนื่องจากเซิร์ฟเวอร์ภายนอกไม่สามารถล็อกอินเข้าบัญชี MT5 ของโบรกเกอร์ XM โดยตรงได้หากไม่มีเทอร์มินัล MT5 รันอยู่ — หากต้องการราคาและสเปรดตรงกับ{' '}
-                <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{spec.brokerSymbol}</span> บน XM MT5 ของคุณ 100% สามารถดาวน์โหลด{' '}
+                <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{spec.brokerLabel}</span> บน XM MT5 ของคุณ 100% สามารถดาวน์โหลด{' '}
                 <span className="font-mono font-medium text-slate-800 dark:text-slate-200">XM_MT5_LiveBridge_EA.mq5</span>{' '}
                 ไปติดบนกราฟ MT5 เพื่อส่งแท่ง M1, M15 และราคา Bid เข้าเว็บทุก 2 วินาที (หากไม่ได้ติด ระบบจะใช้ฟีด Forex MT5 CFD แบบ Real-Time ให้อัตโนมัติ)
               </p>

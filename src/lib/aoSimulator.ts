@@ -1,7 +1,7 @@
-export type TradingSymbol = 'XAUUSD' | 'BTCUSD';
+export type TradingSymbol = 'US100' | 'BTCUSD' | 'XAUUSD';
 export type AoTimeframe = 'M5';
 
-export const TRADING_SYMBOL_ORDER: TradingSymbol[] = ['XAUUSD', 'BTCUSD'];
+export const ALL_TRADING_SYMBOLS: TradingSymbol[] = ['US100', 'BTCUSD', 'XAUUSD'];
 
 export const AO_TIMEFRAME_ORDER: AoTimeframe[] = ['M5'];
 
@@ -11,32 +11,41 @@ export const AO_TIMEFRAME_MINUTES: Record<AoTimeframe, number> = {
 
 export interface SymbolSpec {
   symbol: TradingSymbol;
+  shortLabel: string;
+  brokerLabel: string;
   basePrice: number;
   stepSize: number;
   digits: number;
   label: string;
-  brokerSymbol: string;
-  thaiName: string;
 }
 
 export const SYMBOL_SPECS: Record<TradingSymbol, SymbolSpec> = {
-  XAUUSD: {
-    symbol: 'XAUUSD',
-    basePrice: 2650.0,
-    stepSize: 3.5,
+  US100: {
+    symbol: 'US100',
+    shortLabel: 'US100',
+    brokerLabel: 'US100Cash#',
+    basePrice: 27726.62,
+    stepSize: 22.0,
     digits: 2,
-    label: 'Gold Spot / US Dollar',
-    brokerSymbol: 'GOLD#',
-    thaiName: 'ทองคำ (XAUUSD)',
+    label: 'US 100 Index Cash',
   },
   BTCUSD: {
     symbol: 'BTCUSD',
+    shortLabel: 'Bitcoin',
+    brokerLabel: 'BTCUSD#',
     basePrice: 95000.0,
     stepSize: 180.0,
     digits: 2,
-    label: 'Bitcoin / US Dollar',
-    brokerSymbol: 'BTCUSD#',
-    thaiName: 'Bitcoin (BTCUSD)',
+    label: 'Bitcoin (BTC/USD)',
+  },
+  XAUUSD: {
+    symbol: 'XAUUSD',
+    shortLabel: 'ทองคำ',
+    brokerLabel: 'XAUUSD#',
+    basePrice: 2750.0,
+    stepSize: 3.5,
+    digits: 2,
+    label: 'Gold Spot (XAU/USD)',
   },
 };
 
@@ -160,7 +169,7 @@ export function generateInitialSeries(
 
 export function planNextM5CloseDelta(
   barTimestampOrIndex: string | number,
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   timeframe: AoTimeframe = 'M5'
 ): number {
   const spec = SYMBOL_SPECS[symbol];
@@ -182,7 +191,7 @@ export function planNextM5CloseDelta(
 export function tickFormingM5Bar(
   existingBars: M5Bar[],
   nextPrice: number,
-  symbol: TradingSymbol = 'XAUUSD'
+  symbol: TradingSymbol = 'US100'
 ): M5Bar[] {
   const spec = SYMBOL_SPECS[symbol];
   if (existingBars.length === 0) return generateInitialSeries(symbol);
@@ -211,7 +220,7 @@ export function tickFormingM5Bar(
 export function finalizeM5BarAndOpenNext(
   existingBars: M5Bar[],
   finalClose: number,
-  symbol: TradingSymbol = 'XAUUSD',
+  symbol: TradingSymbol = 'US100',
   timeframe: AoTimeframe = 'M5'
 ): M5Bar[] {
   const spec = SYMBOL_SPECS[symbol];
