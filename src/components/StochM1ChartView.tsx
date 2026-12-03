@@ -1171,28 +1171,28 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     [seriesState.bars, visibleStartIdx]
   );
 
-  // SVG Layout: Upper Candlestick Pane matching M15 proportions + Clean Stoch(15,3,3) Pane
-  const priceTopY = 6;
+  // SVG Layout: Exact M15 candlestick size & density + Clean Stoch(15,3,3) sub-pane
+  const priceTopY = 8;
   const priceH = 300;
-  const stochTopY = 314;
-  const stochH = 126;
+  const stochTopY = 316;
+  const stochH = 118;
   const xAxisY = stochTopY + stochH;
   const totalH = xAxisY + 26;
 
   const padL = 8;
-  const padR = isWebMode ? 8 : 84;
-  const slotW = 9.2;
-  const candleW = 5.6;
+  const padR = isWebMode ? 8 : 96;
+  const slotW = 7.6;
+  const candleW = 4.6;
   const activeCandlesW = Math.max(1, visibleBars.length) * slotW;
-  const rightWhitespaceW = isWebMode ? 68 : 28;
+  const rightWhitespaceW = isWebMode ? 115 : 28;
   const plotLeft = padL;
   const plotRight = Math.round(padL + activeCandlesW + rightWhitespaceW);
   const totalPlotW = plotRight - plotLeft;
   const svgW = plotRight + padR;
-  const renderedSvgW = Math.round(svgW * 0.84);
+  const renderedSvgW = Math.round(svgW * 0.78);
 
   const chartMetrics = useMemo(() => {
-    const defaultStart = Math.max(0, visibleBars.length - 36);
+    const defaultStart = Math.max(0, visibleBars.length - 52);
     const defaultEnd = Math.max(0, visibleBars.length - 1);
     const rawStart = visibleWindowRange ? visibleWindowRange.start : defaultStart;
     const rawEnd = visibleWindowRange ? visibleWindowRange.end : defaultEnd;
@@ -1919,7 +1919,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 const bodyTop = Math.min(yOpen, yClose);
                 const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
                 const isHovered = hoveredIdx === idx;
-                const showXTick = idx >= 4 && (idx - 4) % 16 === 0;
+                const showXTick = idx >= 4 && (idx - 4) % 20 === 0;
 
                 return (
                   <g
