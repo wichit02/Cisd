@@ -646,9 +646,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               const barCloseMs =
                 new Date(closedBar.timestampIso).getTime() + tfMinutes * 60000;
               const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
-              const withinTimingWindow = isJustClosed
-                ? closeAgeMinutes <= tfMinutes * 2
-                : closeAgeMinutes >= -0.5 && closeAgeMinutes <= 1.5;
+              const withinTimingWindow =
+                closeAgeMinutes >= -0.5 && closeAgeMinutes <= 2.0;
 
               if (withinTimingWindow) {
                 const key = `${targetTf}-${targetSymbol}-${closedBar.timestampIso}-${closedBar.cisdSignal}`;

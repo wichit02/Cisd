@@ -208,6 +208,7 @@ interface PersistedServerState {
   m15StandaloneDefaultedV2?: boolean;
   multiAssetDefaultedV3?: boolean;
   us100AlertOnlyV4?: boolean;
+  githubSyncSignalsOffV5?: boolean;
   stochM1Enabled: boolean;
   stochM1Direction: 'both' | 'over80_only' | 'under20_only';
   t01BySymbol: Record<TradingSymbol, SymbolT01PersistedState>;
@@ -407,6 +408,7 @@ function loadPersistedState(): PersistedServerState {
         m15StandaloneDefaultedV2: true,
         multiAssetDefaultedV3: true,
         us100AlertOnlyV4: true,
+        githubSyncSignalsOffV5: true,
         stochM1Enabled:
           typeof parsed.stochM1Enabled === 'boolean' ? parsed.stochM1Enabled : true,
         stochM1Direction:
@@ -483,7 +485,10 @@ function loadPersistedState(): PersistedServerState {
         githubAutoSyncCode:
           typeof parsed.githubAutoSyncCode === 'boolean' ? parsed.githubAutoSyncCode : true,
         githubSyncSignals:
-          typeof parsed.githubSyncSignals === 'boolean' ? parsed.githubSyncSignals : true,
+          parsed.githubSyncSignalsOffV5 === true &&
+          typeof parsed.githubSyncSignals === 'boolean'
+            ? parsed.githubSyncSignals
+            : false,
         githubLastSyncedHash:
           typeof parsed.githubLastSyncedHash === 'string' ? parsed.githubLastSyncedHash : '',
         githubLastSyncAt:
@@ -496,7 +501,8 @@ function loadPersistedState(): PersistedServerState {
       if (
         parsed.m15StandaloneDefaultedV2 !== true ||
         parsed.multiAssetDefaultedV3 !== true ||
-        parsed.us100AlertOnlyV4 !== true
+        parsed.us100AlertOnlyV4 !== true ||
+        parsed.githubSyncSignalsOffV5 !== true
       ) {
         savePersistedState(migratedState);
       }
@@ -519,6 +525,7 @@ function loadPersistedState(): PersistedServerState {
     m15StandaloneDefaultedV2: true,
     multiAssetDefaultedV3: true,
     us100AlertOnlyV4: true,
+    githubSyncSignalsOffV5: true,
     stochM1Enabled: true,
     stochM1Direction: 'both',
     t01BySymbol: {
@@ -548,7 +555,7 @@ function loadPersistedState(): PersistedServerState {
     githubPrivate: true,
     githubUploadAllowed: false,
     githubAutoSyncCode: true,
-    githubSyncSignals: true,
+    githubSyncSignals: false,
     githubLastSyncedHash: '',
     githubLastSyncAt: null,
     githubLastCommitUrl: null,
@@ -3840,8 +3847,10 @@ async function runBackgroundMonitorCycle() {
                 // Optional standalone M15 CISD notification (off by default in ท่า T01 two-step mode)
                 if (!persisted.m15StandaloneAlerts || !persisted.m15Enabled) continue;
 
-                const feedRelMinutes = (latestBarMs - barMs) / 60000;
-                const wallAgeMinutes = (Date.now() - barMs) / 60000;
+                const barCloseMs = barMs + 15 * 60000;
+                const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
+                const closedAfterBootOrDeploy =
+                  barCloseMs >= monitorRuntime.serverBootMs - 90_000;
                 const dirMatch =
                   persisted.m15Direction === 'both' ||
                   (persisted.m15Direction === 'buy_only' && closedBar.cisdSignal === 'BUY') ||
@@ -3861,8 +3870,9 @@ async function runBackgroundMonitorCycle() {
                 );
 
                 if (
-                  feedRelMinutes <= maxAge &&
-                  wallAgeMinutes <= 360 &&
+                  closeAgeMinutes >= -0.5 &&
+                  closeAgeMinutes <= 2.5 &&
+                  closedAfterBootOrDeploy &&
                   dirMatch &&
                   !alreadyRecorded &&
                   !monitorRuntime.dispatchedLiveSignalKeys.has(dedupeKey)
@@ -3957,15 +3967,20 @@ async function runBackgroundMonitorCycle() {
               ? new Date(symState.t01BiasCloseIso).getTime()
               : 0;
 
-            // One-time historical replay on cold boot (before [n-2]) so existing trend resets don't re-alert old bars
+            // One-time historical replay on cold boot so existing trend resets don't re-alert old bars
             if (symState.t01SeededHistoryForBiasIso !== symState.t01BiasBarIso) {
               let waitingReset = symState.t01WaitingReset;
               let lastSide = symState.stochM1LastSide;
               let rounds = symState.t01RoundCount;
-              for (let i = 0; i < stochBars.length - 2; i++) {
+              let lastSeededIso: string | null = null;
+              for (let i = 0; i < stochBars.length - 1; i++) {
                 const b = stochBars[i];
                 if (b.stochK === null) continue;
                 const bCloseMs = new Date(b.timestampIso).getTime() + 60000;
+                if (i === stochBars.length - 2 && Date.now() - bCloseMs <= 120_000) {
+                  continue;
+                }
+                lastSeededIso = b.timestampIso;
                 if (bCloseMs <= biasCloseMs) {
                   if (b.stochK > 80) lastSide = 'OVER_80';
                   else if (b.stochK < 20) lastSide = 'UNDER_20';
@@ -3994,8 +4009,8 @@ async function runBackgroundMonitorCycle() {
               symState.t01WaitingReset = waitingReset;
               symState.stochM1LastSide = lastSide;
               symState.t01RoundCount = rounds;
-              if (stochBars.length >= 3) {
-                symState.t01LastProcessedM1BarIso = stochBars[stochBars.length - 3].timestampIso;
+              if (lastSeededIso) {
+                symState.t01LastProcessedM1BarIso = lastSeededIso;
               }
               symState.t01SeededHistoryForBiasIso = symState.t01BiasBarIso;
               syncPersistence();
@@ -4014,8 +4029,15 @@ async function runBackgroundMonitorCycle() {
               const barMs = new Date(closedBar.timestampIso).getTime();
               const barCloseMs = barMs + 60000;
               const feedRelMinutes = (latestBarMs - barMs) / 60000;
-              const wallAgeMinutes = (Date.now() - barMs) / 60000;
-              if (feedRelMinutes > 4 || wallAgeMinutes > 10) continue;
+              const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
+              if (
+                feedRelMinutes > 3 ||
+                closeAgeMinutes < -0.5 ||
+                closeAgeMinutes > 2.0 ||
+                barCloseMs < monitorRuntime.serverBootMs - 60_000
+              ) {
+                continue;
+              }
 
               // Only evaluate M1 candles that closed strictly AFTER M15 CISD completed
               if (barCloseMs <= biasCloseMs) continue;
@@ -5199,6 +5221,13 @@ async function startServer() {
         res.json({ ok: false, skipped: true, reason: 'symbol_alerts_disabled' });
         return;
       }
+      const reqBarMs = new Date(timestampIso).getTime();
+      const reqCloseMs = reqBarMs + (strategy === 'CISD' ? 15 * 60000 : 60000);
+      const reqCloseAgeMin = (Date.now() - reqCloseMs) / 60000;
+      if (!Number.isFinite(reqBarMs) || reqCloseAgeMin < -0.5 || reqCloseAgeMin > 2.5) {
+        res.json({ ok: false, skipped: true, reason: 'stale_bar' });
+        return;
+      }
       if (strategy === 'AO') {
         res.json({ ok: false, skipped: true, reason: 'ao_disabled' });
         return;
@@ -5524,6 +5553,7 @@ async function startServer() {
     }
     if (typeof body.githubSyncSignals === 'boolean') {
       persisted.githubSyncSignals = body.githubSyncSignals;
+      persisted.githubSyncSignalsOffV5 = true;
     }
     persisted.githubLastError = null;
     syncPersistence();
