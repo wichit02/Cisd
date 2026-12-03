@@ -207,6 +207,7 @@ interface PersistedServerState {
   m15StandaloneAlerts: boolean;
   m15StandaloneDefaultedV2?: boolean;
   multiAssetDefaultedV3?: boolean;
+  us100AlertOnlyV4?: boolean;
   stochM1Enabled: boolean;
   stochM1Direction: 'both' | 'over80_only' | 'under20_only';
   t01BySymbol: Record<TradingSymbol, SymbolT01PersistedState>;
@@ -249,6 +250,7 @@ const YAHOO_SYMBOL_MAP: Record<
 };
 
 const ALL_SYMBOLS: TradingSymbol[] = ['US100', 'BTCUSD', 'XAUUSD'];
+const DEFAULT_ALERT_SYMBOLS: TradingSymbol[] = ['US100'];
 const STATE_DIR = path.resolve(__dirname, '.data');
 const STATE_FILE = path.join(STATE_DIR, 'ao-server-state.json');
 
@@ -389,9 +391,9 @@ function loadPersistedState(): PersistedServerState {
             .filter((s): s is TradingSymbol => s in YAHOO_SYMBOL_MAP)
         : [];
       const symbols: TradingSymbol[] =
-        parsed.multiAssetDefaultedV3 === true && parsedValidSymbols.length > 0
+        parsed.us100AlertOnlyV4 === true && parsedValidSymbols.length > 0
           ? parsedValidSymbols
-          : [...ALL_SYMBOLS];
+          : [...DEFAULT_ALERT_SYMBOLS];
 
       const migratedState: PersistedServerState = {
         vapidKeys,
@@ -404,6 +406,7 @@ function loadPersistedState(): PersistedServerState {
             : true,
         m15StandaloneDefaultedV2: true,
         multiAssetDefaultedV3: true,
+        us100AlertOnlyV4: true,
         stochM1Enabled:
           typeof parsed.stochM1Enabled === 'boolean' ? parsed.stochM1Enabled : true,
         stochM1Direction:
@@ -490,7 +493,11 @@ function loadPersistedState(): PersistedServerState {
         githubLastError:
           typeof parsed.githubLastError === 'string' ? parsed.githubLastError : null,
       };
-      if (parsed.m15StandaloneDefaultedV2 !== true || parsed.multiAssetDefaultedV3 !== true) {
+      if (
+        parsed.m15StandaloneDefaultedV2 !== true ||
+        parsed.multiAssetDefaultedV3 !== true ||
+        parsed.us100AlertOnlyV4 !== true
+      ) {
         savePersistedState(migratedState);
       }
       return migratedState;
@@ -511,6 +518,7 @@ function loadPersistedState(): PersistedServerState {
     m15StandaloneAlerts: true,
     m15StandaloneDefaultedV2: true,
     multiAssetDefaultedV3: true,
+    us100AlertOnlyV4: true,
     stochM1Enabled: true,
     stochM1Direction: 'both',
     t01BySymbol: {
@@ -518,7 +526,7 @@ function loadPersistedState(): PersistedServerState {
       BTCUSD: createDefaultSymbolT01State(),
       XAUUSD: createDefaultSymbolT01State(),
     },
-    symbols: [...ALL_SYMBOLS],
+    symbols: [...DEFAULT_ALERT_SYMBOLS],
     ntfyTopic: envNtfy,
     telegramBotToken: envTgToken,
     telegramChatId: envTgChatId,
@@ -3746,7 +3754,8 @@ async function broadcastWebPush(payload: {
 
 async function runBackgroundMonitorCycle() {
   if ((!persisted.stochM1Enabled && !persisted.m15Enabled) || monitorRuntime.isRunningCycle) return;
-  const activeSymbols = persisted.symbols.length > 0 ? persisted.symbols : ALL_SYMBOLS;
+  const activeSymbols =
+    persisted.symbols.length > 0 ? persisted.symbols : DEFAULT_ALERT_SYMBOLS;
   // Wait briefly on cold boot for real-time TradingView CFD streams so Yahoo futures fallback does not seed mismatched CISD levels
   const waitingForColdStream = activeSymbols.some(
     (s) =>
@@ -4938,6 +4947,7 @@ async function startServer() {
       if (valid.length > 0) {
         persisted.symbols = Array.from(new Set<TradingSymbol>(valid));
         persisted.multiAssetDefaultedV3 = true;
+        persisted.us100AlertOnlyV4 = true;
       }
     }
     if (typeof body.ntfyTopic === 'string') {
@@ -5119,7 +5129,9 @@ async function startServer() {
     persisted.telegramChatId = chatId;
     syncPersistence();
 
-    const activeSymbolsLabel = (persisted.symbols.length > 0 ? persisted.symbols : ALL_SYMBOLS)
+    const activeSymbolsLabel = (
+      persisted.symbols.length > 0 ? persisted.symbols : DEFAULT_ALERT_SYMBOLS
+    )
       .map((s) => `${s} (${YAHOO_SYMBOL_MAP[s].label})`)
       .join(', ');
 
@@ -5181,6 +5193,12 @@ async function startServer() {
         : '';
 
     if (mode === 'live') {
+      const monitored =
+        persisted.symbols.length > 0 ? persisted.symbols : DEFAULT_ALERT_SYMBOLS;
+      if (!monitored.includes(symKey)) {
+        res.json({ ok: false, skipped: true, reason: 'symbol_alerts_disabled' });
+        return;
+      }
       if (strategy === 'AO') {
         res.json({ ok: false, skipped: true, reason: 'ao_disabled' });
         return;
