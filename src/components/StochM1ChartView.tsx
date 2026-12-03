@@ -1159,7 +1159,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return () => window.clearInterval(timer);
   }, [feedMode, isPlaying]);
 
-  const visibleSliceCount = 72;
+  const visibleSliceCount = 280;
   const visibleStartIdx = Math.max(0, seriesState.bars.length - visibleSliceCount);
   const visibleBars = useMemo(
     () => seriesState.bars.slice(visibleStartIdx),
@@ -1184,8 +1184,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       : visibleBars[visibleBars.length - 1];
   const latestFormingBar = visibleBars[visibleBars.length - 1];
 
-  // SVG Layout: Upper Candlestick Pane + Lower Stoch(15,3,3) Pane
-  const svgW = 860;
+  // SVG Layout: Upper Candlestick Pane + Lower Stoch(15,3,3) Pane (fixed per-candle width for deep history scroll)
   const priceTopY = 8;
   const priceH = 260;
   const stochTopY = 278;
@@ -1195,13 +1194,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
   const padL = 8;
   const padR = 88;
+  const slotW = 7.6;
+  const candleW = 4.6;
+  const activeCandlesW = Math.max(1, visibleBars.length) * slotW;
+  const rightWhitespaceW = 205;
   const plotLeft = padL;
-  const plotRight = svgW - padR;
+  const plotRight = Math.round(padL + activeCandlesW + rightWhitespaceW);
   const totalPlotW = plotRight - plotLeft;
-
-  const activeCandlesW = totalPlotW * 0.72;
-  const slotW = activeCandlesW / Math.max(1, visibleBars.length);
-  const candleW = Math.max(3.0, Math.min(5.4, slotW * 0.6));
+  const svgW = plotRight + padR;
+  const renderedSvgW = Math.round(svgW * 0.78);
 
   useEffect(() => {
     userPannedChartRef.current = false;
@@ -1734,6 +1735,24 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         {/* Dual-Pane Candlestick + Stoch(15,3,3) SVG */}
         <div
           ref={chartScrollRef}
+          onPointerDown={(e) => {
+            if (e.pointerType !== 'mouse' || e.button !== 0) return;
+            const el = chartScrollRef.current;
+            if (!el) return;
+            const startX = e.clientX;
+            const startScroll = el.scrollLeft;
+            const handleMove = (mv: PointerEvent) => {
+              el.scrollLeft = startScroll - (mv.clientX - startX);
+            };
+            const handleUp = () => {
+              window.removeEventListener('pointermove', handleMove);
+              window.removeEventListener('pointerup', handleUp);
+              window.removeEventListener('pointercancel', handleUp);
+            };
+            window.addEventListener('pointermove', handleMove);
+            window.addEventListener('pointerup', handleUp);
+            window.addEventListener('pointercancel', handleUp);
+          }}
           onScroll={() => {
             const el = chartScrollRef.current;
             if (!el) return;
@@ -1747,11 +1766,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             expectedAutoScrollRef.current = null;
             userPannedChartRef.current = true;
           }}
-          className="relative w-full overflow-x-auto"
+          className="relative w-full overflow-x-auto cursor-grab active:cursor-grabbing"
         >
           <svg
+            width={renderedSvgW}
             viewBox={`0 0 ${svgW} ${totalH}`}
-            className="h-auto w-full min-w-[580px] select-none"
+            className="h-auto max-w-none min-w-full shrink-0 select-none"
             role="img"
             aria-label={`กราฟแท่งเทียน ${symbol} M1 พร้อม Stoch(15,3,3) สำหรับระบบ ท่า T01`}
           >
@@ -1859,7 +1879,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               const bodyTop = Math.min(yOpen, yClose);
               const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
               const isHovered = hoveredIdx === idx;
-              const showXTick = idx === 4 || idx === 24 || idx === 44 || idx === 64;
+              const showXTick = idx >= 4 && (idx - 4) % 20 === 0;
 
               return (
                 <g

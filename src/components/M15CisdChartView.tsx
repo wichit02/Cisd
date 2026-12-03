@@ -938,8 +938,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
     return () => window.clearInterval(timer);
   }, [feedMode, isPlaying]);
 
-  // Show last 72 M15 candles with generous right-side chart shift whitespace
-  const visibleSliceCount = 72;
+  // Show up to 240 candles so users can pan much further back in history
+  const visibleSliceCount = 240;
   const visibleStartIdx = Math.max(0, seriesState.bars.length - visibleSliceCount);
   const visibleBars = useMemo(
     () => seriesState.bars.slice(visibleStartIdx),
@@ -959,7 +959,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         if (directionFilter === 'buy_only' && seg.triggeredDirection !== 'BUY') return false;
         return true;
       })
-      .slice(-6)
+      .slice(-24)
       .map((seg) => ({
         ...seg,
         visStart: Math.max(0, seg.originIndex - visibleStartIdx),
@@ -1084,21 +1084,22 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
     return true;
   }).length;
 
-  // Geometry matching MT5 Black Terminal Layout (single clean candlestick pane)
-  const svgW = 860;
+  // Geometry matching MT5 Black Terminal Layout (fixed per-candle width so history extends smoothly left)
   const priceH = isCombinedTop ? 310 : 420;
   const xAxisY = priceH;
   const totalH = xAxisY + 26;
 
   const padL = 8;
   const padR = isWebMode ? 8 : 96;
+  const slotW = 7.6;
+  const candleW = 4.6;
+  const activeCandlesW = Math.max(1, visibleBars.length) * slotW;
+  const rightWhitespaceW = 215;
   const plotLeft = padL;
-  const plotRight = svgW - padR;
+  const plotRight = Math.round(padL + activeCandlesW + rightWhitespaceW);
   const totalPlotW = plotRight - plotLeft;
-
-  const activeCandlesW = totalPlotW * 0.7;
-  const slotW = activeCandlesW / Math.max(1, visibleBars.length);
-  const candleW = Math.max(3.0, Math.min(5.4, slotW * 0.6));
+  const svgW = plotRight + padR;
+  const renderedSvgW = Math.round(svgW * 0.78);
 
   useEffect(() => {
     userPannedChartRef.current = false;
@@ -1617,6 +1618,24 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
           {/* Interactive MT5 Candlestick SVG */}
           <div
             ref={chartScrollRef}
+            onPointerDown={(e) => {
+              if (e.pointerType !== 'mouse' || e.button !== 0) return;
+              const el = chartScrollRef.current;
+              if (!el) return;
+              const startX = e.clientX;
+              const startScroll = el.scrollLeft;
+              const handleMove = (mv: PointerEvent) => {
+                el.scrollLeft = startScroll - (mv.clientX - startX);
+              };
+              const handleUp = () => {
+                window.removeEventListener('pointermove', handleMove);
+                window.removeEventListener('pointerup', handleUp);
+                window.removeEventListener('pointercancel', handleUp);
+              };
+              window.addEventListener('pointermove', handleMove);
+              window.addEventListener('pointerup', handleUp);
+              window.addEventListener('pointercancel', handleUp);
+            }}
             onScroll={() => {
               const el = chartScrollRef.current;
               if (!el) return;
@@ -1630,11 +1649,12 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               expectedAutoScrollRef.current = null;
               userPannedChartRef.current = true;
             }}
-            className="relative w-full overflow-x-auto"
+            className="relative w-full overflow-x-auto cursor-grab active:cursor-grabbing"
           >
             <svg
+              width={renderedSvgW}
               viewBox={`0 0 ${svgW} ${totalH}`}
-              className="h-auto w-full min-w-[600px] select-none"
+              className="h-auto max-w-none min-w-full shrink-0 select-none"
               role="img"
               aria-label={`กราฟราคา ${symbol} Timeframe ${activeTimeframe} พร้อมเส้นระดับ CISD และสัญลักษณ์เมื่อปิดทะลุ CISD`}
             >
@@ -1775,7 +1795,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
 
                 const isHovered = hoveredIdx === idx;
-                const showXTick = idx === 2 || idx === 22 || idx === 42 || idx === 62;
+                const showXTick = idx >= 4 && (idx - 4) % 20 === 0;
 
                 return (
                   <g
