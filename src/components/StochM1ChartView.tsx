@@ -1169,12 +1169,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const chartMetrics = useMemo(() => {
     const highs = visibleBars.map((b) => b.high);
     const lows = visibleBars.map((b) => b.low);
-    for (const b of visibleBars) {
-      if (b.ma20 !== null && b.ma20 !== undefined && Number.isFinite(b.ma20)) {
-        highs.push(b.ma20);
-        lows.push(b.ma20);
-      }
-    }
     const maxPrice = highs.length ? Math.max(...highs) : spec.basePrice + 10;
     const minPrice = lows.length ? Math.min(...lows) : spec.basePrice - 10;
     const span = maxPrice - minPrice || spec.stepSize;
@@ -1265,20 +1259,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return stochTopY + 14 + ((100 - clamped) / 100) * (stochH - 22);
   };
 
-  const ma20Points = useMemo(() => {
-    const pts: string[] = [];
-    const span = chartMetrics.priceTop - chartMetrics.priceBottom;
-    if (!span) return '';
-    visibleBars.forEach((b, idx) => {
-      if (b.ma20 === null || b.ma20 === undefined || !Number.isFinite(b.ma20)) return;
-      const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
-      const ratio = (chartMetrics.priceTop - b.ma20) / span;
-      const y = priceTopY + 12 + ratio * (priceH - 24);
-      pts.push(`${xCenter.toFixed(1)},${y.toFixed(1)}`);
-    });
-    return pts.join(' ');
-  }, [visibleBars, plotLeft, slotW, chartMetrics, priceTopY, priceH]);
-
   const stochKPoints = useMemo(() => {
     const pts: string[] = [];
     visibleBars.forEach((b, idx) => {
@@ -1297,50 +1277,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     serverTelegramConfigured ?? telegramSyncedReady ?? false;
 
   const activeStochVal = activeBar?.stochK ?? seriesState.latestStochK;
-  const activeMa20Val = activeBar?.ma20 ?? null;
-  const latestClosedM1Bar =
-    visibleBars.length >= 2 ? visibleBars[visibleBars.length - 2] : null;
-
-  const maSwitchByIso = useMemo(() => {
-    const switchMap = new Map<string, 'ABOVE' | 'BELOW'>();
-    if (visibleBars.length < 2) {
-      return switchMap;
-    }
-
-    let currentMaSide: 'ABOVE' | 'BELOW' | null = null;
-    for (let i = 0; i < visibleStartIdx; i++) {
-      const b = seriesState.bars[i];
-      if (!b || b.ma20 === null || b.ma20 === undefined || !Number.isFinite(b.ma20)) continue;
-      if (b.close > b.ma20) currentMaSide = 'ABOVE';
-      else if (b.close < b.ma20) currentMaSide = 'BELOW';
-    }
-
-    const lastClosedIdx = visibleBars.length - 2;
-    for (let idx = 0; idx <= lastClosedIdx; idx++) {
-      const bar = visibleBars[idx];
-      if (bar.ma20 === null || bar.ma20 === undefined || !Number.isFinite(bar.ma20)) continue;
-      const side: 'ABOVE' | 'BELOW' | null =
-        bar.close > bar.ma20 ? 'ABOVE' : bar.close < bar.ma20 ? 'BELOW' : null;
-      if (!side) continue;
-
-      if (currentMaSide === null) {
-        currentMaSide = side;
-        continue;
-      }
-      if (side === currentMaSide) {
-        continue;
-      }
-
-      currentMaSide = side;
-      switchMap.set(bar.timestampIso, side);
-    }
-    return switchMap;
-  }, [visibleBars, visibleStartIdx, seriesState.bars]);
-
-  const telemetryMaBar = hoveredIdx !== null ? activeBar : latestClosedM1Bar;
-  const telemetryMaStatus: 'ABOVE' | 'BELOW' | null = telemetryMaBar
-    ? maSwitchByIso.get(telemetryMaBar.timestampIso) ?? null
-    : null;
 
   const effectiveDisplaySide =
     feedMode === 'live' ? serverLastSide ?? seriesState.currentSide : seriesState.currentSide;
@@ -1385,7 +1321,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-400">
             <span className="font-semibold text-blue-600 dark:text-blue-400">{symbol}</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="font-medium text-slate-700 dark:text-slate-300">M1 · MA(20) · Stoch(15,3,3)</span>
+            <span className="font-medium text-slate-700 dark:text-slate-300">M1 · Stoch(15,3,3)</span>
           </div>
         </div>
 
@@ -1762,20 +1698,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             >
               C {activeBar ? activeBar.close.toFixed(spec.digits) : '—'}
             </span>
-            <span className="font-semibold text-[#d966d0]">
-              MA(20) {activeMa20Val !== null ? activeMa20Val.toFixed(spec.digits) : '—'}
-            </span>
-            {telemetryMaStatus && (
-              <span
-                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                  telemetryMaStatus === 'ABOVE'
-                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                    : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                }`}
-              >
-                {telemetryMaStatus === 'ABOVE' ? '▲ ปิดเหนือ MA' : '▼ ปิดต่ำกว่า MA'}
-              </span>
-            )}
             <span
               className={`font-semibold ${
                 activeStochVal !== null && activeStochVal > 80
@@ -1825,12 +1747,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             viewBox={`0 0 ${svgW} ${totalH}`}
             className="h-auto w-full min-w-[580px] select-none"
             role="img"
-            aria-label={`กราฟแท่งเทียน ${symbol} M1 พร้อมเส้น Moving Average 20 และ Stoch(15,3,3) สำหรับระบบ ท่า T01`}
+            aria-label={`กราฟแท่งเทียน ${symbol} M1 พร้อม Stoch(15,3,3) สำหรับระบบ ท่า T01`}
           >
             <defs>
-              <clipPath id="stoch-m1-price-clip">
-                <rect x={plotLeft} y={priceTopY} width={totalPlotW} height={priceH} />
-              </clipPath>
               <linearGradient
                 id="stoch-m1-zone-gradient"
                 gradientUnits="userSpaceOnUse"
@@ -1920,16 +1839,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             >
               {spec.label}
             </text>
-            <text
-              x={plotLeft + 8}
-              y={54}
-              fontSize="10.5"
-              fill="#d966d0"
-              className="font-sans"
-            >
-              MA(20) Simple · Close
-              {activeMa20Val !== null ? ` ${activeMa20Val.toFixed(spec.digits)}` : ''}
-            </text>
 
             {/* Candlesticks */}
             {visibleBars.map((bar, idx) => {
@@ -2014,21 +1923,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 </g>
               );
             })}
-
-            {/* Moving Average (Period 20, Shift 0, Simple, Close) */}
-            {ma20Points && (
-              <polyline
-                fill="none"
-                stroke="#d966d0"
-                strokeWidth="2"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                clipPath="url(#stoch-m1-price-clip)"
-                pointerEvents="none"
-                points={ma20Points}
-              />
-            )}
-
 
             {/* Current Price Line + Right-Axis Countdown Badge */}
             {latestFormingBar && (

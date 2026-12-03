@@ -60,7 +60,7 @@ const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
 ];
 
 const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
-  t01: 'หน้าจอรวม 2 กราฟ: ด้านบน M15 CISD · ด้านล่าง M1 + MA(20) + Stoch(15,3,3)',
+  t01: 'หน้าจอรวม 2 กราฟ: ด้านบน M15 CISD · ด้านล่าง M1 + Stoch(15,3,3)',
   h4: 'กราฟ US100 Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)',
   m15: 'ตรวจสอบแท่งเทียนระบบ CISD Timeframe M15 พร้อมขีดเส้นและแจ้งเตือนทันที',
   m1: 'กราฟ US100 Timeframe M1 พร้อม Stoch(15,3,3) แจ้งเตือนปิด > 80 / < 20 ครั้งเดียวต่อฝั่ง',
