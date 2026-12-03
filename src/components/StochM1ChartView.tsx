@@ -1616,7 +1616,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         <div className="mb-2.5 space-y-1.5 border-b border-slate-800/80 px-1 pb-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-blue-400">{symbol} · M1 · ท่า T01</span>
+              <span className="font-semibold text-blue-400">
+                {symbol} · M1{!isWebMode ? ' · ท่า T01' : ''}
+              </span>
               <span aria-hidden="true" className="text-slate-600">·</span>
               {feedMode === 'live' ? (
                 <span className="text-slate-300 tabular-nums">
@@ -1639,90 +1641,94 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               )}
             </div>
 
-            <span className="font-mono text-[11px] tabular-nums">
-              {feedMode === 'live' ? (
-                t01State?.activeBias === 'BUY' ? (
-                  <span className="text-emerald-400">
-                    Step 1: M15 CISD ขึ้น
-                    {t01State.biasCisdLevel !== null
-                      ? ` (${t01State.biasCisdLevel.toFixed(spec.digits)})`
-                      : ''}{' '}
-                    · Step 2:{' '}
-                    {t01State.waitingReset
-                      ? `เตือนรอบ ${t01State.roundCount} แล้ว (รอ > 80 รีเซ็ต)`
-                      : `รอ M1 < 20${
-                          t01State.roundCount > 0 ? ` (รอบ ${t01State.roundCount + 1})` : ''
-                        }`}
-                  </span>
-                ) : t01State?.activeBias === 'SELL' ? (
-                  <span className="text-rose-400">
-                    Step 1: M15 CISD ลง
-                    {t01State.biasCisdLevel !== null
-                      ? ` (${t01State.biasCisdLevel.toFixed(spec.digits)})`
-                      : ''}{' '}
-                    · Step 2:{' '}
-                    {t01State.waitingReset
-                      ? `เตือนรอบ ${t01State.roundCount} แล้ว (รอ < 20 รีเซ็ต)`
-                      : `รอ M1 > 80${
-                          t01State.roundCount > 0 ? ` (รอบ ${t01State.roundCount + 1})` : ''
-                        }`}
-                  </span>
+            {!isWebMode && (
+              <span className="font-mono text-[11px] tabular-nums">
+                {feedMode === 'live' ? (
+                  t01State?.activeBias === 'BUY' ? (
+                    <span className="text-emerald-400">
+                      Step 1: M15 CISD ขึ้น
+                      {t01State.biasCisdLevel !== null
+                        ? ` (${t01State.biasCisdLevel.toFixed(spec.digits)})`
+                        : ''}{' '}
+                      · Step 2:{' '}
+                      {t01State.waitingReset
+                        ? `เตือนรอบ ${t01State.roundCount} แล้ว (รอ > 80 รีเซ็ต)`
+                        : `รอ M1 < 20${
+                            t01State.roundCount > 0 ? ` (รอบ ${t01State.roundCount + 1})` : ''
+                          }`}
+                    </span>
+                  ) : t01State?.activeBias === 'SELL' ? (
+                    <span className="text-rose-400">
+                      Step 1: M15 CISD ลง
+                      {t01State.biasCisdLevel !== null
+                        ? ` (${t01State.biasCisdLevel.toFixed(spec.digits)})`
+                        : ''}{' '}
+                      · Step 2:{' '}
+                      {t01State.waitingReset
+                        ? `เตือนรอบ ${t01State.roundCount} แล้ว (รอ < 20 รีเซ็ต)`
+                        : `รอ M1 > 80${
+                            t01State.roundCount > 0 ? ` (รอบ ${t01State.roundCount + 1})` : ''
+                          }`}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">
+                      Step 1: รอ M15 ปิดยืนยัน CISD ขึ้น/ลง
+                    </span>
+                  )
                 ) : (
-                  <span className="text-slate-400">
-                    Step 1: รอ M15 ปิดยืนยัน CISD ขึ้น/ลง
+                  <span className={simBias === 'BUY' ? 'text-emerald-400' : 'text-rose-400'}>
+                    Sim Step 1: M15 {simBias === 'BUY' ? 'ขึ้น' : 'ลง'} · Step 2:{' '}
+                    {simWaitingReset
+                      ? `เตือนรอบ ${simRoundCount} แล้ว (รอ ${
+                          simBias === 'BUY' ? '> 80' : '< 20'
+                        } รีเซ็ต)`
+                      : `รอ M1 ${simBias === 'BUY' ? '< 20' : '> 80'} (รอบ ${simRoundCount + 1})`}
                   </span>
-                )
-              ) : (
-                <span className={simBias === 'BUY' ? 'text-emerald-400' : 'text-rose-400'}>
-                  Sim Step 1: M15 {simBias === 'BUY' ? 'ขึ้น' : 'ลง'} · Step 2:{' '}
-                  {simWaitingReset
-                    ? `เตือนรอบ ${simRoundCount} แล้ว (รอ ${
-                        simBias === 'BUY' ? '> 80' : '< 20'
-                      } รีเซ็ต)`
-                    : `รอ M1 ${simBias === 'BUY' ? '< 20' : '> 80'} (รอบ ${simRoundCount + 1})`}
-                </span>
-              )}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
-            <span className="text-slate-400">{activeBar?.timeLabel || '--:--'}</span>
-            <span
-              className={`font-semibold transition-colors ${
-                tickFlash === 'up'
-                  ? 'text-sky-400'
-                  : tickFlash === 'down'
-                  ? 'text-rose-400'
-                  : 'text-slate-100'
-              }`}
-            >
-              C {activeBar ? activeBar.close.toFixed(spec.digits) : '—'}
-            </span>
-            <span
-              className={`font-semibold ${
-                activeStochVal !== null && activeStochVal > 80
-                  ? 'text-rose-400'
-                  : activeStochVal !== null && activeStochVal < 20
-                  ? 'text-emerald-400'
-                  : 'text-teal-400'
-              }`}
-            >
-              Stoch {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
-            </span>
-            {activeBar?.stochSwitchSide && (
-              <span
-                className={`font-semibold ${
-                  activeBar.stochSwitchSide === 'OVER_80'
-                    ? 'text-rose-400'
-                    : 'text-emerald-400'
-                }`}
-              >
-                {activeBar.stochSwitchSide === 'OVER_80'
-                  ? 'สลับฝั่งปิด > 80'
-                  : 'สลับฝั่งปิด < 20'}
+                )}
               </span>
             )}
           </div>
+
+          {!isWebMode && (
+            <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
+              <span className="text-slate-400">{activeBar?.timeLabel || '--:--'}</span>
+              <span
+                className={`font-semibold transition-colors ${
+                  tickFlash === 'up'
+                    ? 'text-sky-400'
+                    : tickFlash === 'down'
+                    ? 'text-rose-400'
+                    : 'text-slate-100'
+                }`}
+              >
+                C {activeBar ? activeBar.close.toFixed(spec.digits) : '—'}
+              </span>
+              <span
+                className={`font-semibold ${
+                  activeStochVal !== null && activeStochVal > 80
+                    ? 'text-rose-400'
+                    : activeStochVal !== null && activeStochVal < 20
+                    ? 'text-emerald-400'
+                    : 'text-teal-400'
+                }`}
+              >
+                Stoch {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
+              </span>
+              {activeBar?.stochSwitchSide && (
+                <span
+                  className={`font-semibold ${
+                    activeBar.stochSwitchSide === 'OVER_80'
+                      ? 'text-rose-400'
+                      : 'text-emerald-400'
+                  }`}
+                >
+                  {activeBar.stochSwitchSide === 'OVER_80'
+                    ? 'สลับฝั่งปิด > 80'
+                    : 'สลับฝั่งปิด < 20'}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Dual-Pane Candlestick + Stoch(15,3,3) SVG */}
