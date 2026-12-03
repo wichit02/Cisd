@@ -1173,13 +1173,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     [seriesState.bars, visibleStartIdx]
   );
 
-  // SVG Layout: Compact vertical height matching M15 frame & identical horizontal scroll alignment
-  const priceTopY = 4;
-  const priceH = isCombinedBottom ? 198 : 244;
-  const stochTopY = priceTopY + priceH + 6;
-  const stochH = isCombinedBottom ? 76 : 96;
+  // SVG Layout: Taller vertical height than M15 for dual-pane M1 clarity, with identical horizontal scroll alignment
+  const priceTopY = 6;
+  const priceH = isCombinedBottom ? 270 : 310;
+  const stochTopY = priceTopY + priceH + 8;
+  const stochH = isCombinedBottom ? 98 : 112;
   const xAxisY = stochTopY + stochH;
-  const totalH = xAxisY + 22;
+  const totalH = xAxisY + 24;
 
   const padL = 8;
   const padR = isWebMode ? 8 : 96;
@@ -1283,12 +1283,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const priceToY = (p: number) => {
     const ratio =
       (chartMetrics.priceTop - p) / (chartMetrics.priceTop - chartMetrics.priceBottom);
-    return priceTopY + 10 + ratio * (priceH - 20);
+    return priceTopY + 12 + ratio * (priceH - 24);
   };
 
   const stochToY = (val: number) => {
     const clamped = Math.max(0, Math.min(100, val));
-    return stochTopY + 10 + ((100 - clamped) / 100) * (stochH - 16);
+    return stochTopY + 12 + ((100 - clamped) / 100) * (stochH - 20);
   };
 
   const stochKPoints = useMemo(() => {
