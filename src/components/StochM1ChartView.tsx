@@ -601,7 +601,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               if (!closedBar || closedBar.stochK === null) continue;
               const barCloseMs = new Date(closedBar.timestampIso).getTime() + 60000;
               const closeAgeMin = (Date.now() - barCloseMs) / 60000;
-              if (closeAgeMin < -0.5 || closeAgeMin > 5) continue;
+              if (closeAgeMin < -0.5 || closeAgeMin > 2.0) continue;
               if (biasCloseMs > 0 && barCloseMs <= biasCloseMs) continue;
 
               const serverAlreadyAlertedThisBar =
