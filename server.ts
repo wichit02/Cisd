@@ -577,6 +577,25 @@ const monitorRuntime = {
   dispatchedLiveSignalKeys: new Set<string>(),
 };
 
+function normalizeLiveBarBucketIso(
+  strategy: 'AO' | 'CISD' | 'STOCH',
+  timeframe: string,
+  timestampIso: string
+): string {
+  const ms = new Date(timestampIso).getTime();
+  if (!Number.isFinite(ms)) return timestampIso;
+  const tf = timeframe.toUpperCase();
+  if (tf === 'M15' || strategy === 'CISD') {
+    const bucket = Math.floor(ms / (15 * 60000)) * (15 * 60000);
+    return new Date(bucket).toISOString();
+  }
+  if (tf === 'M1' || strategy === 'STOCH') {
+    const bucket = Math.floor(ms / 60000) * 60000;
+    return new Date(bucket).toISOString();
+  }
+  return new Date(ms).toISOString();
+}
+
 function getCanonicalLiveSignalKey(
   strategy: 'AO' | 'CISD' | 'STOCH',
   timeframe: string,
@@ -586,10 +605,11 @@ function getCanonicalLiveSignalKey(
 ): string {
   const tf = timeframe.toUpperCase();
   const sym = symbol.toUpperCase();
+  const normalizedIso = normalizeLiveBarBucketIso(strategy, tf, timestampIso);
   if (strategy === 'STOCH') {
-    return `live-${tf}-T01-${sym}-${timestampIso}-${signal}`;
+    return `live-${tf}-T01-${sym}-${normalizedIso}-${signal}`;
   }
-  return `live-${tf}-${strategy}-${sym}-${timestampIso}-${signal}`;
+  return `live-${tf}-${strategy}-${sym}-${normalizedIso}-${signal}`;
 }
 
 function markLiveSignalDispatched(key: string, persistState = true) {
@@ -3483,8 +3503,8 @@ function formatTelegramSignalMessage(params: {
   if (params.strategy === 'CISD') {
     const condition =
       params.signal === 'SELL'
-        ? 'ราคาปิดต่ำกว่าระดับ CISD 🔴⬇️'
-        : 'ราคาปิดเหนือระดับ CISD 🟢⬆️';
+        ? 'ราคาปิดต่ำกว่าระดับ CISD'
+        : 'ราคาปิดเหนือระดับ CISD';
     const priceText =
       typeof params.price === 'number' && Number.isFinite(params.price)
         ? params.price.toFixed(2)
