@@ -2388,7 +2388,7 @@ async function fetchYahooCisd(
     };
   });
 
-  const recentSlice = cleaned.slice(-110).map((b, idx) => ({ ...b, index: idx }));
+  const recentSlice = cleaned.slice(-240).map((b, idx) => ({ ...b, index: idx }));
   if (recentSlice.length < 15) {
     throw new Error(`ข้อมูล ${timeframe} ไม่เพียงพอสำหรับตรวจจับระดับ CISD`);
   }
@@ -2580,7 +2580,7 @@ function buildCisdFeedFromBars(params: {
     }
   }
 
-  const recentSlice = sorted.slice(-110).map((b, idx) => {
+  const recentSlice = sorted.slice(-240).map((b, idx) => {
     const dt = new Date(b.tsSec * 1000);
     return {
       index: idx,
@@ -2704,9 +2704,9 @@ function applyTvSeriesUpdate(targetMap: Map<number, StreamOhlcBar>, items: any[]
     }
     targetMap.set(tsSec, { tsSec, open, high, low, close });
   }
-  if (targetMap.size > 240) {
+  if (targetMap.size > 480) {
     const sortedKeys = [...targetMap.keys()].sort((a, b) => a - b);
-    const removeCount = sortedKeys.length - 200;
+    const removeCount = sortedKeys.length - 420;
     for (let i = 0; i < removeCount; i++) {
       targetMap.delete(sortedKeys[i]);
     }
@@ -2780,15 +2780,15 @@ function connectCfdWebSocket(symbol: TradingSymbol) {
     const resolvedSpec = `=${JSON.stringify({ symbol: brokerSym, adjustment: 'splits' })}`;
     sendTvPacket(ws, 'chart_create_session', [cs1, '']);
     sendTvPacket(ws, 'resolve_symbol', [cs1, 'sds_sym_1', resolvedSpec]);
-    sendTvPacket(ws, 'create_series', [cs1, 'sds_1', 's1', 'sds_sym_1', '1', 200, '']);
+    sendTvPacket(ws, 'create_series', [cs1, 'sds_1', 's1', 'sds_sym_1', '1', 360, '']);
 
     sendTvPacket(ws, 'chart_create_session', [cs15, '']);
     sendTvPacket(ws, 'resolve_symbol', [cs15, 'sds_sym_15', resolvedSpec]);
-    sendTvPacket(ws, 'create_series', [cs15, 'sds_15', 's1', 'sds_sym_15', '15', 140, '']);
+    sendTvPacket(ws, 'create_series', [cs15, 'sds_15', 's1', 'sds_sym_15', '15', 300, '']);
 
     sendTvPacket(ws, 'chart_create_session', [cs240, '']);
     sendTvPacket(ws, 'resolve_symbol', [cs240, 'sds_sym_240', resolvedSpec]);
-    sendTvPacket(ws, 'create_series', [cs240, 'sds_240', 's1', 'sds_sym_240', '240', 140, '']);
+    sendTvPacket(ws, 'create_series', [cs240, 'sds_240', 's1', 'sds_sym_240', '240', 240, '']);
   };
 
   ws.onmessage = (ev: any) => {
@@ -3046,7 +3046,7 @@ function buildStochM1FeedFromBars(params: {
     }
   }
 
-  const recentSlice = sorted.slice(-140).map((b, idx) => {
+  const recentSlice = sorted.slice(-300).map((b, idx) => {
     const dt = new Date(b.tsSec * 1000);
     return {
       index: idx,
@@ -4504,8 +4504,8 @@ async function startServer() {
     xmBridge.symbol = rawBridgeSym;
     if (Number.isFinite(bid) && bid > 0) xmBridge.bid = bid;
     if (Number.isFinite(ask) && ask > 0) xmBridge.ask = ask;
-    if (parsedM1.length >= 20) xmBridge.barsByTf.M1 = parsedM1.slice(-180);
-    if (parsedM15.length >= 15) xmBridge.barsByTf.M15 = parsedM15.slice(-140);
+    if (parsedM1.length >= 20) xmBridge.barsByTf.M1 = parsedM1.slice(-300);
+    if (parsedM15.length >= 15) xmBridge.barsByTf.M15 = parsedM15.slice(-240);
 
     cisdFeedCache.clear();
     stochFeedCache.clear();
