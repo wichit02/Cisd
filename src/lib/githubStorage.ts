@@ -33,7 +33,7 @@ export function loadSavedGithubConfig(): SavedGithubConfig | null {
       githubAutoSyncCode:
         typeof parsed.githubAutoSyncCode === 'boolean' ? parsed.githubAutoSyncCode : true,
       githubSyncSignals:
-        typeof parsed.githubSyncSignals === 'boolean' ? parsed.githubSyncSignals : true,
+        typeof parsed.githubSyncSignals === 'boolean' ? parsed.githubSyncSignals : false,
     };
   } catch {
     return null;

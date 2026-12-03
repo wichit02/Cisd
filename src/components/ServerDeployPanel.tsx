@@ -68,7 +68,7 @@ export const ServerDeployPanel: React.FC<ServerDeployPanelProps> = ({
   const [ghPrivate, setGhPrivate] = useState(true);
   const [ghUploadAllowed, setGhUploadAllowed] = useState(false);
   const [ghAutoSyncCode, setGhAutoSyncCode] = useState(true);
-  const [ghSyncSignals, setGhSyncSignals] = useState(true);
+  const [ghSyncSignals, setGhSyncSignals] = useState(false);
   const [ghSaving, setGhSaving] = useState(false);
   const [ghTogglingAllow, setGhTogglingAllow] = useState(false);
   const [ghSyncingNow, setGhSyncingNow] = useState(false);
@@ -107,7 +107,7 @@ export const ServerDeployPanel: React.FC<ServerDeployPanelProps> = ({
         setGhSyncSignals(
           typeof data.syncSignals === 'boolean'
             ? data.syncSignals
-            : saved?.githubSyncSignals ?? true
+            : saved?.githubSyncSignals ?? false
         );
         if (saved?.githubToken) {
           setGhToken(saved.githubToken);
