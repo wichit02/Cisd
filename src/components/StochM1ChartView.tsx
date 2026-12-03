@@ -1625,12 +1625,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   {marketState === 'MARKET CLOSED'
                     ? 'ตลาดปิด (ล่าสุด)'
                     : feedProvider === 'xm_bridge'
-                    ? `XM MT5 Bridge · อัปเดตทุก 2 วิ${lastTickTime ? ` (${lastTickTime})` : ''}`
+                    ? `XM MT5 Bridge${isWebMode ? '' : ' · อัปเดตทุก'} 2 วิ${lastTickTime ? ` (${lastTickTime})` : ''}`
                     : feedProvider === 'cfd_ws'
-                    ? `MT5 CFD${brokerSymbolLabel ? ` (${brokerSymbolLabel})` : ''} · อัปเดตทุก 2 วิ${
+                    ? `MT5 CFD${brokerSymbolLabel ? ` (${brokerSymbolLabel})` : ''}${isWebMode ? '' : ' · อัปเดตทุก'} 2 วิ${
                         lastTickTime ? ` (${lastTickTime})` : ''
                       }`
-                    : `MT5 เรียลไทม์ · อัปเดตทุก 2 วิ${lastTickTime ? ` (${lastTickTime})` : ''}`}
+                    : `MT5 เรียลไทม์${isWebMode ? '' : ' · อัปเดตทุก'} 2 วิ${lastTickTime ? ` (${lastTickTime})` : ''}`}
                 </span>
               ) : (
                 <span className="text-amber-300 tabular-nums">
