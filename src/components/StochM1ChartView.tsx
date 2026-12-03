@@ -1173,25 +1173,25 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     [seriesState.bars, visibleStartIdx]
   );
 
-  // SVG Layout: Match M15 compact frame height & slim candlestick proportions
-  const priceTopY = 6;
-  const priceH = isCombinedBottom ? 220 : 264;
-  const stochTopY = priceTopY + priceH + 8;
-  const stochH = isCombinedBottom ? 84 : 104;
+  // SVG Layout: Compact vertical height matching M15 frame & identical horizontal scroll alignment
+  const priceTopY = 4;
+  const priceH = isCombinedBottom ? 198 : 244;
+  const stochTopY = priceTopY + priceH + 6;
+  const stochH = isCombinedBottom ? 76 : 96;
   const xAxisY = stochTopY + stochH;
-  const totalH = xAxisY + 24;
+  const totalH = xAxisY + 22;
 
   const padL = 8;
   const padR = isWebMode ? 8 : 96;
   const slotW = 7.6;
   const candleW = 4.6;
   const activeCandlesW = Math.max(1, visibleBars.length) * slotW;
-  const rightWhitespaceW = isWebMode ? 96 : 215;
+  const rightWhitespaceW = 215;
   const plotLeft = padL;
   const plotRight = Math.round(padL + activeCandlesW + rightWhitespaceW);
   const totalPlotW = plotRight - plotLeft;
   const svgW = plotRight + padR;
-  const renderedSvgW = Math.round(svgW * 0.72);
+  const renderedSvgW = Math.round(svgW * 0.78);
 
   // Stable global Y-axis scale across visibleBars (identical to M15 for smooth left/right panning)
   const chartMetrics = useMemo(() => {
@@ -1255,20 +1255,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         syncVisibleViewportWindow(el);
         return;
       }
-      const targetScroll = isWebMode
-        ? maxScroll
-        : Math.max(
-            0,
-            Math.min(
-              maxScroll,
-              Math.round(
-                ((plotLeft + 6 + Math.max(0, visibleBars.length - 1) * slotW + slotW / 2) /
-                  svgW) *
-                  el.scrollWidth -
-                  el.clientWidth * 0.65
-              )
-            )
-          );
+      const latestCandleSvgX =
+        plotLeft + 6 + Math.max(0, visibleBars.length - 1) * slotW + slotW / 2;
+      const latestCandlePx = (latestCandleSvgX / svgW) * el.scrollWidth;
+      const targetScroll = Math.max(
+        0,
+        Math.min(maxScroll, Math.round(latestCandlePx - el.clientWidth * 0.65))
+      );
       expectedAutoScrollRef.current = targetScroll;
       el.scrollLeft = targetScroll;
       syncVisibleViewportWindow(el);
@@ -1290,12 +1283,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const priceToY = (p: number) => {
     const ratio =
       (chartMetrics.priceTop - p) / (chartMetrics.priceTop - chartMetrics.priceBottom);
-    return priceTopY + 12 + ratio * (priceH - 24);
+    return priceTopY + 10 + ratio * (priceH - 20);
   };
 
   const stochToY = (val: number) => {
     const clamped = Math.max(0, Math.min(100, val));
-    return stochTopY + 14 + ((100 - clamped) / 100) * (stochH - 22);
+    return stochTopY + 10 + ((100 - clamped) / 100) * (stochH - 16);
   };
 
   const stochKPoints = useMemo(() => {
