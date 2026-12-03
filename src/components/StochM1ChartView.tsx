@@ -167,6 +167,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const [lastTickTime, setLastTickTime] = useState<string | null>(null);
   const [simTickStep, setSimTickStep] = useState(0);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [visibleWindowRange, setVisibleWindowRange] = useState<{
+    start: number;
+    end: number;
+  } | null>(null);
+  const [isPannedLeft, setIsPannedLeft] = useState(false);
 
   const [mobileNotifyReady, setMobileNotifyReady] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
@@ -1166,17 +1171,45 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     [seriesState.bars, visibleStartIdx]
   );
 
+  // SVG Layout: Upper Candlestick Pane + Lower Stoch(15,3,3) Pane (wider candles + visible right scale)
+  const priceTopY = 8;
+  const priceH = 290;
+  const stochTopY = 308;
+  const stochH = 156;
+  const xAxisY = stochTopY + stochH;
+  const totalH = xAxisY + 26;
+
+  const padL = 8;
+  const padR = 76;
+  const slotW = 10.4;
+  const candleW = 6.6;
+  const activeCandlesW = Math.max(1, visibleBars.length) * slotW;
+  const rightWhitespaceW = 26;
+  const plotLeft = padL;
+  const plotRight = Math.round(padL + activeCandlesW + rightWhitespaceW);
+  const totalPlotW = plotRight - plotLeft;
+  const svgW = plotRight + padR;
+  const renderedSvgW = Math.round(svgW * 0.85);
+
   const chartMetrics = useMemo(() => {
-    const highs = visibleBars.map((b) => b.high);
-    const lows = visibleBars.map((b) => b.low);
+    const defaultStart = Math.max(0, visibleBars.length - 38);
+    const defaultEnd = Math.max(0, visibleBars.length - 1);
+    const rawStart = visibleWindowRange ? visibleWindowRange.start : defaultStart;
+    const rawEnd = visibleWindowRange ? visibleWindowRange.end : defaultEnd;
+    const winStart = Math.max(0, Math.min(rawStart, defaultEnd));
+    const winEnd = Math.max(winStart, Math.min(rawEnd, defaultEnd));
+    const windowedBars = visibleBars.slice(winStart, winEnd + 1);
+    const sourceBars = windowedBars.length > 0 ? windowedBars : visibleBars;
+    const highs = sourceBars.map((b) => b.high);
+    const lows = sourceBars.map((b) => b.low);
     const maxPrice = highs.length ? Math.max(...highs) : spec.basePrice + 10;
     const minPrice = lows.length ? Math.min(...lows) : spec.basePrice - 10;
     const span = maxPrice - minPrice || spec.stepSize;
     return {
-      priceTop: maxPrice + span * 0.14,
-      priceBottom: minPrice - span * 0.14,
+      priceTop: maxPrice + span * 0.1,
+      priceBottom: minPrice - span * 0.1,
     };
-  }, [visibleBars, spec.basePrice, spec.stepSize]);
+  }, [visibleBars, visibleWindowRange, spec.basePrice, spec.stepSize]);
 
   const activeBar =
     hoveredIdx !== null && visibleBars[hoveredIdx]
@@ -1184,28 +1217,34 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       : visibleBars[visibleBars.length - 1];
   const latestFormingBar = visibleBars[visibleBars.length - 1];
 
-  // SVG Layout: Upper Candlestick Pane + Lower Stoch(15,3,3) Pane (fixed per-candle width for deep history scroll)
-  const priceTopY = 8;
-  const priceH = 260;
-  const stochTopY = 278;
-  const stochH = 148;
-  const xAxisY = stochTopY + stochH;
-  const totalH = xAxisY + 26;
-
-  const padL = 8;
-  const padR = 88;
-  const slotW = 7.6;
-  const candleW = 4.6;
-  const activeCandlesW = Math.max(1, visibleBars.length) * slotW;
-  const rightWhitespaceW = 205;
-  const plotLeft = padL;
-  const plotRight = Math.round(padL + activeCandlesW + rightWhitespaceW);
-  const totalPlotW = plotRight - plotLeft;
-  const svgW = plotRight + padR;
-  const renderedSvgW = Math.round(svgW * 0.78);
+  const syncVisibleViewportWindow = useCallback(
+    (el: HTMLDivElement) => {
+      const barCount = visibleBars.length;
+      if (barCount === 0 || el.scrollWidth <= 0 || el.clientWidth <= 0) return;
+      const scale = svgW / el.scrollWidth;
+      const svgXStart = el.scrollLeft * scale;
+      const svgXEnd = (el.scrollLeft + el.clientWidth) * scale;
+      const start = Math.max(0, Math.floor((svgXStart - (plotLeft + 6)) / slotW));
+      const end = Math.min(
+        barCount - 1,
+        Math.ceil((svgXEnd - (plotLeft + 6)) / slotW)
+      );
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+      const panned = maxScroll - el.scrollLeft > 42;
+      setIsPannedLeft((prev) => (prev === panned ? prev : panned));
+      if (end >= start) {
+        setVisibleWindowRange((prev) =>
+          prev && prev.start === start && prev.end === end ? prev : { start, end }
+        );
+      }
+    },
+    [visibleBars.length, svgW, plotLeft, slotW]
+  );
 
   useEffect(() => {
     userPannedChartRef.current = false;
+    setVisibleWindowRange(null);
+    setIsPannedLeft(false);
   }, [feedMode, symbol]);
 
   useEffect(() => {
@@ -1225,29 +1264,39 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
   useEffect(() => {
     const container = chartScrollRef.current;
-    if (!container || userPannedChartRef.current || visibleBars.length === 0) return;
+    if (!container || visibleBars.length === 0) return;
 
     const rafId = window.requestAnimationFrame(() => {
       const el = chartScrollRef.current;
-      if (!el || userPannedChartRef.current) return;
+      if (!el) return;
+      if (userPannedChartRef.current) {
+        syncVisibleViewportWindow(el);
+        return;
+      }
       const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
       if (maxScroll <= 0) {
         expectedAutoScrollRef.current = null;
+        syncVisibleViewportWindow(el);
         return;
       }
-      const latestCandleSvgX =
-        plotLeft + 6 + Math.max(0, visibleBars.length - 1) * slotW + slotW / 2;
-      const latestCandlePx = (latestCandleSvgX / svgW) * el.scrollWidth;
-      const targetScroll = Math.max(
-        0,
-        Math.min(maxScroll, Math.round(latestCandlePx - el.clientWidth * 0.65))
-      );
+      const targetScroll = maxScroll;
       expectedAutoScrollRef.current = targetScroll;
       el.scrollLeft = targetScroll;
+      syncVisibleViewportWindow(el);
     });
 
     return () => window.cancelAnimationFrame(rafId);
-  }, [feedMode, visibleBars.length, plotLeft, slotW, svgW]);
+  }, [feedMode, visibleBars.length, plotLeft, slotW, svgW, syncVisibleViewportWindow]);
+
+  const handleJumpToLatest = useCallback(() => {
+    const el = chartScrollRef.current;
+    if (!el) return;
+    userPannedChartRef.current = false;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    expectedAutoScrollRef.current = maxScroll;
+    el.scrollTo({ left: maxScroll, behavior: 'smooth' });
+    setIsPannedLeft(false);
+  }, []);
 
   const priceToY = (p: number) => {
     const ratio =
@@ -1272,7 +1321,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   }, [visibleBars, plotLeft, slotW]);
 
   const latestCloseY = latestFormingBar ? priceToY(latestFormingBar.close) : priceH / 2;
-  const priceTickRatios = [0.06, 0.25, 0.44, 0.63, 0.82];
+  const priceTickRatios = [0.08, 0.29, 0.5, 0.71, 0.92];
 
   const effectiveTelegramConfigured =
     serverTelegramConfigured ?? telegramSyncedReady ?? false;
@@ -1733,435 +1782,443 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         </div>
 
         {/* Dual-Pane Candlestick + Stoch(15,3,3) SVG */}
-        <div
-          ref={chartScrollRef}
-          onPointerDown={(e) => {
-            if (e.pointerType !== 'mouse' || e.button !== 0) return;
-            const el = chartScrollRef.current;
-            if (!el) return;
-            const startX = e.clientX;
-            const startScroll = el.scrollLeft;
-            const handleMove = (mv: PointerEvent) => {
-              el.scrollLeft = startScroll - (mv.clientX - startX);
-            };
-            const handleUp = () => {
-              window.removeEventListener('pointermove', handleMove);
-              window.removeEventListener('pointerup', handleUp);
-              window.removeEventListener('pointercancel', handleUp);
-            };
-            window.addEventListener('pointermove', handleMove);
-            window.addEventListener('pointerup', handleUp);
-            window.addEventListener('pointercancel', handleUp);
-          }}
-          onScroll={() => {
-            const el = chartScrollRef.current;
-            if (!el) return;
-            if (
-              expectedAutoScrollRef.current !== null &&
-              Math.abs(el.scrollLeft - expectedAutoScrollRef.current) <= 4
-            ) {
+        <div className="relative w-full">
+          {isPannedLeft && (
+            <button
+              type="button"
+              onClick={handleJumpToLatest}
+              className="absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1 text-[11px] font-semibold text-slate-200 shadow-sm backdrop-blur-xs hover:bg-slate-800"
+            >
+              ล่าสุด →
+            </button>
+          )}
+          <div className="pointer-events-none absolute left-2 top-[64.5%] z-10 rounded bg-[#05080f]/80 px-1.5 py-0.5 text-[11px] font-sans text-slate-300 backdrop-blur-xs">
+            Stoch(15,3,3){' '}
+            <span
+              className={`font-mono font-semibold tabular-nums ${
+                activeStochVal !== null && activeStochVal > 80
+                  ? 'text-rose-400'
+                  : activeStochVal !== null && activeStochVal < 20
+                  ? 'text-emerald-400'
+                  : 'text-teal-300'
+              }`}
+            >
+              {activeStochVal !== null ? activeStochVal.toFixed(2) : ''}
+            </span>
+          </div>
+          <div
+            ref={chartScrollRef}
+            onPointerDown={(e) => {
+              if (e.pointerType !== 'mouse' || e.button !== 0) return;
+              const el = chartScrollRef.current;
+              if (!el) return;
+              const startX = e.clientX;
+              const startScroll = el.scrollLeft;
+              const handleMove = (mv: PointerEvent) => {
+                el.scrollLeft = startScroll - (mv.clientX - startX);
+              };
+              const handleUp = () => {
+                window.removeEventListener('pointermove', handleMove);
+                window.removeEventListener('pointerup', handleUp);
+                window.removeEventListener('pointercancel', handleUp);
+              };
+              window.addEventListener('pointermove', handleMove);
+              window.addEventListener('pointerup', handleUp);
+              window.addEventListener('pointercancel', handleUp);
+            }}
+            onScroll={() => {
+              const el = chartScrollRef.current;
+              if (!el) return;
+              syncVisibleViewportWindow(el);
+              if (
+                expectedAutoScrollRef.current !== null &&
+                Math.abs(el.scrollLeft - expectedAutoScrollRef.current) <= 4
+              ) {
+                expectedAutoScrollRef.current = null;
+                return;
+              }
               expectedAutoScrollRef.current = null;
-              return;
-            }
-            expectedAutoScrollRef.current = null;
-            userPannedChartRef.current = true;
-          }}
-          className="relative w-full overflow-x-auto cursor-grab active:cursor-grabbing"
-        >
-          <svg
-            width={renderedSvgW}
-            viewBox={`0 0 ${svgW} ${totalH}`}
-            className="h-auto max-w-none min-w-full shrink-0 select-none"
-            role="img"
-            aria-label={`กราฟแท่งเทียน ${symbol} M1 พร้อม Stoch(15,3,3) สำหรับระบบ ท่า T01`}
+              userPannedChartRef.current = true;
+            }}
+            className="relative w-full overflow-x-auto cursor-grab active:cursor-grabbing"
           >
-            <defs>
-              <linearGradient
-                id="stoch-m1-zone-gradient"
-                gradientUnits="userSpaceOnUse"
-                x1={0}
-                y1={stochToY(100)}
-                x2={0}
-                y2={stochToY(0)}
-              >
-                <stop offset="0%" stopColor="#fb7185" />
-                <stop offset="20%" stopColor="#fb7185" />
-                <stop offset="20%" stopColor="#14b8a6" />
-                <stop offset="80%" stopColor="#14b8a6" />
-                <stop offset="80%" stopColor="#22c55e" />
-                <stop offset="100%" stopColor="#22c55e" />
-              </linearGradient>
-            </defs>
-            <rect x={0} y={0} width={svgW} height={totalH} fill="#05080f" />
-
-            {/* Right Y-axis border */}
-            <line
-              x1={plotRight}
-              y1={priceTopY}
-              x2={plotRight}
-              y2={xAxisY}
-              stroke="#1e293b"
-              strokeWidth="1"
-            />
-
-            {/* Price Y-axis Ticks */}
-            {priceTickRatios.map((ratio, idx) => {
-              const y = priceTopY + 12 + ratio * (priceH - 24);
-              const priceVal =
-                chartMetrics.priceTop -
-                ratio * (chartMetrics.priceTop - chartMetrics.priceBottom);
-              return (
-                <g key={`m1-p-tick-${idx}`}>
-                  <line
-                    x1={plotLeft}
-                    y1={y}
-                    x2={plotRight}
-                    y2={y}
-                    stroke="#0f172a"
-                    strokeWidth="1"
-                  />
-                  <line
-                    x1={plotRight}
-                    y1={y}
-                    x2={plotRight + 4}
-                    y2={y}
-                    stroke="#334155"
-                    strokeWidth="1"
-                  />
-                  <text
-                    x={plotRight + 8}
-                    y={y + 4}
-                    fontSize="11.5"
-                    fill="#94a3b8"
-                    className="font-mono tabular-nums"
-                  >
-                    {priceVal.toFixed(spec.digits)}
-                  </text>
-                </g>
-              );
-            })}
-
-            {/* Upper Pane Watermark */}
-            <text
-              x={plotLeft + 8}
-              y={24}
-              fontSize="12.5"
-              fontWeight="700"
-              fill="#3b82f6"
-              className="font-sans"
+            <svg
+              width={renderedSvgW}
+              viewBox={`0 0 ${svgW} ${totalH}`}
+              className="h-auto max-w-none min-w-full shrink-0 select-none"
+              role="img"
+              aria-label={`กราฟแท่งเทียน ${symbol} M1 พร้อม Stoch(15,3,3)`}
             >
-              {symbol}
-              <tspan fill="#94a3b8" fontWeight="400" fontSize="12">
-                {' '}
-                ▾ M1
-              </tspan>
-            </text>
-            <text
-              x={plotLeft + 8}
-              y={40}
-              fontSize="11.5"
-              fill="#94a3b8"
-              className="font-sans"
-            >
-              {spec.label}
-            </text>
-
-            {/* Candlesticks */}
-            {visibleBars.map((bar, idx) => {
-              const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
-              const isBull = bar.close >= bar.open;
-              const bodyColor = isBull ? '#1e88e5' : '#e2e8f0';
-              const wickColor = isBull ? '#38bdf8' : '#e2e8f0';
-              const yHigh = priceToY(bar.high);
-              const yLow = priceToY(bar.low);
-              const yOpen = priceToY(bar.open);
-              const yClose = priceToY(bar.close);
-              const bodyTop = Math.min(yOpen, yClose);
-              const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
-              const isHovered = hoveredIdx === idx;
-              const showXTick = idx >= 4 && (idx - 4) % 20 === 0;
-
-              return (
-                <g
-                  key={`candle-${bar.timestampIso}-${idx}`}
-                  onMouseEnter={() => setHoveredIdx(idx)}
-                  onMouseLeave={() => setHoveredIdx(null)}
-                  className="cursor-crosshair"
+              <defs>
+                <linearGradient
+                  id="stoch-m1-zone-gradient"
+                  gradientUnits="userSpaceOnUse"
+                  x1={0}
+                  y1={stochToY(100)}
+                  x2={0}
+                  y2={stochToY(0)}
                 >
-                  <rect
-                    x={xCenter - slotW / 2}
-                    y={priceTopY}
-                    width={slotW}
-                    height={xAxisY - priceTopY}
-                    fill="transparent"
-                  />
+                  <stop offset="0%" stopColor="#fb7185" />
+                  <stop offset="20%" stopColor="#fb7185" />
+                  <stop offset="20%" stopColor="#2dd4bf" />
+                  <stop offset="80%" stopColor="#2dd4bf" />
+                  <stop offset="80%" stopColor="#22c55e" />
+                  <stop offset="100%" stopColor="#22c55e" />
+                </linearGradient>
+              </defs>
+              <rect x={0} y={0} width={svgW} height={totalH} fill="#05080f" />
 
-                  {isHovered && (
+              {/* Right Y-axis border */}
+              <line
+                x1={plotRight}
+                y1={priceTopY}
+                x2={plotRight}
+                y2={xAxisY}
+                stroke="#1e293b"
+                strokeWidth="1"
+              />
+
+              {/* Price Y-axis Ticks */}
+              {priceTickRatios.map((ratio, idx) => {
+                const y = priceTopY + 12 + ratio * (priceH - 24);
+                const priceVal =
+                  chartMetrics.priceTop -
+                  ratio * (chartMetrics.priceTop - chartMetrics.priceBottom);
+                return (
+                  <g key={`m1-p-tick-${idx}`}>
                     <line
-                      x1={xCenter}
-                      y1={priceTopY}
-                      x2={xCenter}
-                      y2={xAxisY}
+                      x1={plotLeft}
+                      y1={y}
+                      x2={plotRight}
+                      y2={y}
+                      stroke="#111b2e"
+                      strokeWidth="1"
+                    />
+                    <line
+                      x1={plotRight}
+                      y1={y}
+                      x2={plotRight + 4}
+                      y2={y}
                       stroke="#334155"
                       strokeWidth="1"
-                      strokeDasharray="3 3"
                     />
-                  )}
+                    <text
+                      x={plotRight + 7}
+                      y={y + 4}
+                      fontSize="11.5"
+                      fill="#cbd5e1"
+                      className="font-mono tabular-nums"
+                    >
+                      {priceVal.toFixed(spec.digits)}
+                    </text>
+                  </g>
+                );
+              })}
 
-                  <line
-                    x1={xCenter}
-                    y1={yHigh}
-                    x2={xCenter}
-                    y2={yLow}
-                    stroke={wickColor}
-                    strokeWidth="1"
-                  />
-                  <rect
-                    x={xCenter - candleW / 2}
-                    y={bodyTop}
-                    width={candleW}
-                    height={bodyH}
-                    fill={bodyColor}
-                  />
+              {/* Candlesticks + Vertical Time Separators */}
+              {visibleBars.map((bar, idx) => {
+                const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
+                const isBull = bar.close >= bar.open;
+                const bodyColor = isBull ? '#2196f3' : '#f1f5f9';
+                const wickColor = isBull ? '#60a5fa' : '#e2e8f0';
+                const yHigh = priceToY(bar.high);
+                const yLow = priceToY(bar.low);
+                const yOpen = priceToY(bar.open);
+                const yClose = priceToY(bar.close);
+                const bodyTop = Math.min(yOpen, yClose);
+                const bodyH = Math.max(2, Math.abs(yClose - yOpen));
+                const isHovered = hoveredIdx === idx;
+                const showXTick = idx >= 3 && (idx - 3) % 12 === 0;
 
-                  {showXTick && (
-                    <g>
+                return (
+                  <g
+                    key={`candle-${bar.timestampIso}-${idx}`}
+                    onMouseEnter={() => setHoveredIdx(idx)}
+                    onMouseLeave={() => setHoveredIdx(null)}
+                    className="cursor-crosshair"
+                  >
+                    <rect
+                      x={xCenter - slotW / 2}
+                      y={priceTopY}
+                      width={slotW}
+                      height={xAxisY - priceTopY}
+                      fill="transparent"
+                    />
+
+                    {showXTick && (
                       <line
                         x1={xCenter}
-                        y1={xAxisY}
+                        y1={priceTopY}
                         x2={xCenter}
-                        y2={xAxisY + 4}
-                        stroke="#475569"
+                        y2={xAxisY}
+                        stroke="#0c1322"
                         strokeWidth="1"
                       />
-                      <text
-                        x={xCenter}
-                        y={xAxisY + 17}
-                        textAnchor="middle"
-                        fontSize="11"
-                        fill="#94a3b8"
-                        className="font-sans tabular-nums"
-                      >
-                        {formatM1AxisDate(bar.timestampIso)}
-                      </text>
-                    </g>
-                  )}
-                </g>
-              );
-            })}
+                    )}
 
-            {/* Current Price Line + Right-Axis Countdown Badge */}
-            {latestFormingBar && (
-              <>
-                <line
-                  x1={plotLeft}
-                  y1={latestCloseY}
-                  x2={plotRight}
-                  y2={latestCloseY}
-                  stroke={tickFlash === 'up' ? '#38bdf8' : '#b91c1c'}
-                  strokeWidth="1"
-                  opacity={0.9}
-                />
-                <g
-                  transform={`translate(${plotRight + 2}, ${Math.min(
-                    Math.max(latestCloseY - 12, priceTopY + 4),
-                    priceH - 36
-                  )})`}
-                >
-                  <rect
-                    x={0}
-                    y={0}
-                    width={padR - 6}
-                    height={31}
-                    rx={3}
-                    fill={
-                      tickFlash === 'up'
-                        ? '#1d4ed8'
-                        : tickFlash === 'down'
-                        ? '#b91c1c'
-                        : '#334155'
-                    }
-                  />
-                  <text
-                    x={6}
-                    y={13}
-                    fontSize="11.5"
-                    fontWeight="600"
-                    fill="#ffffff"
-                    className="font-mono tabular-nums"
-                  >
-                    {latestFormingBar.close.toFixed(spec.digits)}
-                  </text>
-                  <text
-                    x={6}
-                    y={26}
-                    fontSize="10.5"
-                    fill="#e2e8f0"
-                    className="font-mono tabular-nums"
-                  >
-                    {feedMode === 'live'
-                      ? barCountdown
-                      : isPlaying
-                      ? `00:${String(Math.max(1, 4 - simTickStep) * 3).padStart(2, '0')}`
-                      : 'SIM'}
-                  </text>
-                </g>
-              </>
-            )}
+                    {isHovered && (
+                      <line
+                        x1={xCenter}
+                        y1={priceTopY}
+                        x2={xCenter}
+                        y2={xAxisY}
+                        stroke="#475569"
+                        strokeWidth="1"
+                        strokeDasharray="3 3"
+                      />
+                    )}
 
-            {/* Separator between Price Pane & Stoch(15,3,3) Pane */}
-            <line
-              x1={plotLeft}
-              y1={stochTopY - 4}
-              x2={plotRight}
-              y2={stochTopY - 4}
-              stroke="#1e293b"
-              strokeWidth="1"
-            />
+                    <line
+                      x1={xCenter}
+                      y1={yHigh}
+                      x2={xCenter}
+                      y2={yLow}
+                      stroke={wickColor}
+                      strokeWidth="1.25"
+                    />
+                    <rect
+                      x={xCenter - candleW / 2}
+                      y={bodyTop}
+                      width={candleW}
+                      height={bodyH}
+                      rx={0.6}
+                      fill={bodyColor}
+                    />
 
-            {/* Stoch(15,3,3) Zone Shading (>80 Overbought Rose, <20 Oversold Emerald) */}
-            <rect
-              x={plotLeft}
-              y={stochToY(100)}
-              width={totalPlotW}
-              height={Math.max(0, stochToY(80) - stochToY(100))}
-              fill="#f43f5e"
-              fillOpacity={0.11}
-            />
-            <rect
-              x={plotLeft}
-              y={stochToY(20)}
-              width={totalPlotW}
-              height={Math.max(0, stochToY(0) - stochToY(20))}
-              fill="#10b981"
-              fillOpacity={0.11}
-            />
+                    {showXTick && (
+                      <g>
+                        <line
+                          x1={xCenter}
+                          y1={xAxisY}
+                          x2={xCenter}
+                          y2={xAxisY + 4}
+                          stroke="#475569"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={xCenter}
+                          y={xAxisY + 17}
+                          textAnchor="middle"
+                          fontSize="11"
+                          fill="#cbd5e1"
+                          className="font-sans tabular-nums"
+                        >
+                          {formatM1AxisDate(bar.timestampIso)}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
 
-            {/* Stoch(15,3,3) Sub-pane Label */}
-            <text
-              x={plotLeft + 8}
-              y={stochTopY + 12}
-              fontSize="11.5"
-              fill="#94a3b8"
-              className="font-sans"
-            >
-              Stoch(15,3,3){' '}
-              <tspan
-                fill={
-                  activeStochVal !== null && activeStochVal > 80
-                    ? '#fb7185'
-                    : activeStochVal !== null && activeStochVal < 20
-                    ? '#4ade80'
-                    : '#2dd4bf'
-                }
-                fontWeight="600"
-                className="font-mono tabular-nums"
-              >
-                {activeStochVal !== null ? activeStochVal.toFixed(2) : ''}
-              </tspan>
-            </text>
-
-            {/* Stoch 50.00 Midline */}
-            <line
-              x1={plotLeft}
-              y1={stochToY(50)}
-              x2={plotRight}
-              y2={stochToY(50)}
-              stroke="#334155"
-              strokeWidth="0.9"
-              strokeDasharray="2 4"
-              opacity={0.75}
-            />
-
-            {/* Stoch 80.00 (Coral Pink) & 20.00 (Emerald Green) Horizontal Dashed Lines */}
-            {[80, 20].map((level) => {
-              const yLvl = stochToY(level);
-              const isUpper = level === 80;
-              const lvlColor = isUpper ? '#fb7185' : '#22c55e';
-              return (
-                <g key={`stoch-lvl-${level}`}>
+              {/* Current Price Line + Right-Axis Countdown Badge */}
+              {latestFormingBar && (
+                <>
                   <line
                     x1={plotLeft}
-                    y1={yLvl}
+                    y1={latestCloseY}
                     x2={plotRight}
-                    y2={yLvl}
-                    stroke={lvlColor}
-                    strokeWidth="1.35"
-                    strokeDasharray="4 4"
-                    opacity={0.9}
+                    y2={latestCloseY}
+                    stroke={tickFlash === 'up' ? '#38bdf8' : '#ef4444'}
+                    strokeWidth="1.15"
+                    strokeDasharray="3 3"
+                    opacity={0.92}
                   />
-                  <text
-                    x={plotRight + 8}
-                    y={yLvl + 3.5}
-                    fontSize="11"
-                    fill={lvlColor}
-                    className="font-mono tabular-nums"
+                  <g
+                    transform={`translate(${plotRight + 2}, ${Math.min(
+                      Math.max(latestCloseY - 14, priceTopY + 4),
+                      priceH - 34
+                    )})`}
                   >
-                    {level.toFixed(2)}
-                  </text>
-                </g>
-              );
-            })}
+                    <rect
+                      x={0}
+                      y={0}
+                      width={padR - 5}
+                      height={32}
+                      rx={4}
+                      fill={
+                        tickFlash === 'up'
+                          ? '#1d4ed8'
+                          : tickFlash === 'down'
+                          ? '#b91c1c'
+                          : '#1e293b'
+                      }
+                      stroke={
+                        tickFlash === 'up'
+                          ? '#60a5fa'
+                          : tickFlash === 'down'
+                          ? '#f87171'
+                          : '#475569'
+                      }
+                      strokeWidth="0.9"
+                    />
+                    <text
+                      x={5}
+                      y={13.5}
+                      fontSize="11.5"
+                      fontWeight="700"
+                      fill="#ffffff"
+                      className="font-mono tabular-nums"
+                    >
+                      {latestFormingBar.close.toFixed(spec.digits)}
+                    </text>
+                    <text
+                      x={5}
+                      y={26.5}
+                      fontSize="10.5"
+                      fill="#cbd5e1"
+                      className="font-mono tabular-nums"
+                    >
+                      {feedMode === 'live'
+                        ? barCountdown
+                        : isPlaying
+                        ? `00:${String(Math.max(1, 4 - simTickStep) * 3).padStart(2, '0')}`
+                        : 'SIM'}
+                    </text>
+                  </g>
+                </>
+              )}
 
-            {/* Stoch %K Line (Coral Pink >80, Teal 20-80, Emerald Green <20) */}
-            {stochKPoints && (
-              <polyline
-                fill="none"
-                stroke="url(#stoch-m1-zone-gradient)"
-                strokeWidth="2.1"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                points={stochKPoints}
+              {/* Separator between Price Pane & Stoch(15,3,3) Pane */}
+              <line
+                x1={plotLeft}
+                y1={stochTopY - 4}
+                x2={plotRight}
+                y2={stochTopY - 4}
+                stroke="#1e293b"
+                strokeWidth="1.2"
               />
-            )}
 
-            {/* Single Side-Switch Dots ONLY on closed switch bars (Red = >80, Green = <20; active T01 entry side gets outer highlight) */}
-            {visibleBars.map((bar, idx) => {
-              if (!bar.stochSwitchSide || bar.stochK === null) return null;
-              const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
-              const yDot = stochToY(bar.stochK);
-              const isOver80 = bar.stochSwitchSide === 'OVER_80';
-              const activeBias =
-                feedMode === 'live' ? t01State?.activeBias ?? null : simBias;
-              const matchesActiveBias =
-                (activeBias === 'BUY' && !isOver80) ||
-                (activeBias === 'SELL' && isOver80);
-              return (
-                <g key={`switch-dot-${bar.timestampIso}-${idx}`}>
-                  {matchesActiveBias && (
+              {/* Stoch(15,3,3) Zone Shading (>80 Overbought Rose, <20 Oversold Emerald) */}
+              <rect
+                x={plotLeft}
+                y={stochToY(100)}
+                width={totalPlotW}
+                height={Math.max(0, stochToY(80) - stochToY(100))}
+                fill="#f43f5e"
+                fillOpacity={0.14}
+              />
+              <rect
+                x={plotLeft}
+                y={stochToY(20)}
+                width={totalPlotW}
+                height={Math.max(0, stochToY(0) - stochToY(20))}
+                fill="#10b981"
+                fillOpacity={0.14}
+              />
+
+              {/* Stoch 50.00 Midline + Right-Axis Label */}
+              <line
+                x1={plotLeft}
+                y1={stochToY(50)}
+                x2={plotRight}
+                y2={stochToY(50)}
+                stroke="#334155"
+                strokeWidth="1"
+                strokeDasharray="2 4"
+                opacity={0.85}
+              />
+              <text
+                x={plotRight + 7}
+                y={stochToY(50) + 3.5}
+                fontSize="10.5"
+                fill="#64748b"
+                className="font-mono tabular-nums"
+              >
+                50.00
+              </text>
+
+              {/* Stoch 80.00 (Coral Pink) & 20.00 (Emerald Green) Horizontal Dashed Lines */}
+              {[80, 20].map((level) => {
+                const yLvl = stochToY(level);
+                const isUpper = level === 80;
+                const lvlColor = isUpper ? '#fb7185' : '#22c55e';
+                return (
+                  <g key={`stoch-lvl-${level}`}>
+                    <line
+                      x1={plotLeft}
+                      y1={yLvl}
+                      x2={plotRight}
+                      y2={yLvl}
+                      stroke={lvlColor}
+                      strokeWidth="1.4"
+                      strokeDasharray="4 4"
+                      opacity={0.92}
+                    />
+                    <text
+                      x={plotRight + 7}
+                      y={yLvl + 3.5}
+                      fontSize="11.5"
+                      fontWeight="600"
+                      fill={lvlColor}
+                      className="font-mono tabular-nums"
+                    >
+                      {level.toFixed(2)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Stoch %K Line (Coral Pink >80, Teal 20-80, Emerald Green <20) */}
+              {stochKPoints && (
+                <polyline
+                  fill="none"
+                  stroke="url(#stoch-m1-zone-gradient)"
+                  strokeWidth="2.5"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  points={stochKPoints}
+                />
+              )}
+
+              {/* Single Side-Switch Dots ONLY on closed switch bars (Red = >80, Green = <20; active T01 entry side gets outer highlight) */}
+              {visibleBars.map((bar, idx) => {
+                if (!bar.stochSwitchSide || bar.stochK === null) return null;
+                const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
+                const yDot = stochToY(bar.stochK);
+                const isOver80 = bar.stochSwitchSide === 'OVER_80';
+                const activeBias =
+                  feedMode === 'live' ? t01State?.activeBias ?? null : simBias;
+                const matchesActiveBias =
+                  (activeBias === 'BUY' && !isOver80) ||
+                  (activeBias === 'SELL' && isOver80);
+                return (
+                  <g key={`switch-dot-${bar.timestampIso}-${idx}`}>
+                    {matchesActiveBias && (
+                      <circle
+                        cx={xCenter}
+                        cy={yDot}
+                        r={7.2}
+                        fill="none"
+                        stroke={isOver80 ? '#fda4af' : '#86efac'}
+                        strokeWidth="1.6"
+                        opacity={0.92}
+                      />
+                    )}
                     <circle
                       cx={xCenter}
                       cy={yDot}
-                      r={6.8}
-                      fill="none"
-                      stroke={isOver80 ? '#fda4af' : '#86efac'}
-                      strokeWidth="1.5"
-                      opacity={0.9}
+                      r={matchesActiveBias ? 4.3 : 3.4}
+                      fill={isOver80 ? '#ff2e4c' : '#22c55e'}
+                      stroke="#05080f"
+                      strokeWidth="1.3"
+                      opacity={matchesActiveBias || !activeBias ? 1 : 0.72}
                     />
-                  )}
-                  <circle
-                    cx={xCenter}
-                    cy={yDot}
-                    r={matchesActiveBias ? 4.0 : 3.2}
-                    fill={isOver80 ? '#ff2e4c' : '#22c55e'}
-                    stroke="#05080f"
-                    strokeWidth="1.3"
-                    opacity={matchesActiveBias || !activeBias ? 1 : 0.7}
-                  />
-                </g>
-              );
-            })}
+                  </g>
+                );
+              })}
 
-            {/* Bottom X-axis line */}
-            <line
-              x1={plotLeft}
-              y1={xAxisY}
-              x2={plotRight}
-              y2={xAxisY}
-              stroke="#1e293b"
-              strokeWidth="1"
-            />
-          </svg>
+              {/* Bottom X-axis line */}
+              <line
+                x1={plotLeft}
+                y1={xAxisY}
+                x2={plotRight}
+                y2={xAxisY}
+                stroke="#1e293b"
+                strokeWidth="1"
+              />
+            </svg>
+          </div>
         </div>
       </div>
       </div>
