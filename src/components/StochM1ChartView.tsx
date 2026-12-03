@@ -1180,7 +1180,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const totalH = xAxisY + 26;
 
   const padL = 8;
-  const padR = 76;
+  const padR = 80;
   const slotW = 10.4;
   const candleW = 6.6;
   const activeCandlesW = Math.max(1, visibleBars.length) * slotW;
