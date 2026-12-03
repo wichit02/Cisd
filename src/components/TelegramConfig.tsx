@@ -65,7 +65,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
     'M15',
   ]);
   const [monitoredSymbols, setMonitoredSymbols] = useState<TradingSymbol[]>([
-    ...ALL_TRADING_SYMBOLS,
+    'US100',
   ]);
   const [stochM1Enabled, setStochM1Enabled] = useState<boolean>(true);
   const [m15StandaloneAlerts, setM15StandaloneAlerts] = useState<boolean>(true);

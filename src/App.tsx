@@ -677,7 +677,7 @@ export default function App() {
                 timeframe={cisdTimeframe}
                 onChangeTimeframe={setCisdTimeframe}
                 onOpenStatusWindow={() => setActiveSection('mtf')}
-                disableAlerts={false}
+                disableAlerts={selectedSymbol !== 'US100'}
                 splitRole="combined_top"
               />
               <StochM1ChartView
@@ -688,6 +688,7 @@ export default function App() {
                 onGoToTelegram={() => setActiveSection('telegram')}
                 telegramSyncedReady={telegramSyncedReady}
                 isWebMode={isWebMode}
+                disableAlerts={selectedSymbol !== 'US100'}
                 splitRole="combined_bottom"
               />
             </div>
@@ -720,6 +721,7 @@ export default function App() {
               onGoToTelegram={() => setActiveSection('telegram')}
               telegramSyncedReady={telegramSyncedReady}
               isWebMode={isWebMode}
+              disableAlerts={selectedSymbol !== 'US100'}
             />
           )}
 
@@ -737,7 +739,7 @@ export default function App() {
               timeframe={cisdTimeframe}
               onChangeTimeframe={setCisdTimeframe}
               onOpenStatusWindow={() => setActiveSection('mtf')}
-              disableAlerts={false}
+              disableAlerts={selectedSymbol !== 'US100'}
             />
           )}
 

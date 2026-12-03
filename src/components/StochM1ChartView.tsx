@@ -56,6 +56,7 @@ interface StochM1ChartViewProps {
   isWebMode?: boolean;
   splitRole?: 'combined_bottom';
   symbol?: TradingSymbol;
+  disableAlerts?: boolean;
 }
 
 export interface T01StateSnapshot {
@@ -146,8 +147,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   isWebMode = false,
   splitRole,
   symbol = 'US100',
+  disableAlerts = false,
 }) => {
   const isCombinedBottom = splitRole === 'combined_bottom';
+  const alertsDisabled = Boolean(disableAlerts);
   const spec = SYMBOL_SPECS[symbol];
 
   const [feedMode, setFeedMode] = useState<'live' | 'sim'>('live');
@@ -287,6 +290,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
   const trigger10sSound = useCallback(
     (signal: 'BUY' | 'SELL', forcePlay = false) => {
+      if (alertsDisabled) return;
       if (!soundEnabled && !forcePlay) return;
       unlockAudioAlert();
       stopAudioAndTimer();
@@ -312,7 +316,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         setSoundSecondsLeft(0);
       });
     },
-    [soundEnabled]
+    [alertsDisabled, soundEnabled]
   );
 
   useEffect(() => {
@@ -418,6 +422,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       cisdLevel: number | null = null,
       skipServerNotify = false
     ) => {
+      if (alertsDisabled) return;
       const signal: 'BUY' | 'SELL' = side === 'OVER_80' ? 'SELL' : 'BUY';
       const condLabel =
         signal === 'BUY'
@@ -503,7 +508,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         syncedToSheet: false,
       });
     },
-    [customPrefix, spec.digits, symbol, trigger10sSound]
+    [alertsDisabled, customPrefix, spec.digits, symbol, trigger10sSound]
   );
 
   const fetchLiveStochBars = useCallback(
@@ -583,7 +588,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           const isJustClosed = !isInitialSync && prevClosedIso !== latestClosedBar.timestampIso;
 
           // Step 1 + Step 2 ท่า T01: only evaluate M1 closed bars strictly AFTER M15 CISD close
-          if (!isInitialSync && currT01 && currT01.activeBias) {
+          if (!alertsDisabled && !isInitialSync && currT01 && currT01.activeBias) {
             const activeBias = currT01.activeBias;
             const biasCloseMs = currT01.biasCloseIso
               ? new Date(currT01.biasCloseIso).getTime()
@@ -711,7 +716,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         }
       }
     },
-    [directionFilter, emitStochAlert, symbol]
+    [alertsDisabled, directionFilter, emitStochAlert, symbol]
   );
 
   fetchLiveStochFnRef.current = fetchLiveStochBars;
@@ -983,6 +988,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
   const notifyIfSimClosedBarSwitched = useCallback(
     (closedBar: StochM1Bar | undefined, showResetToast = false) => {
+      if (alertsDisabled) return;
       if (!closedBar || closedBar.stochK === null) return;
       const bias = simBiasRef.current;
 
@@ -1052,7 +1058,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         }
       }
     },
-    [directionFilter, emitStochAlert]
+    [alertsDisabled, directionFilter, emitStochAlert]
   );
 
   const advanceBar = (forceTarget?: StochSide) => {
@@ -1475,65 +1481,69 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             </>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              unlockAudioAlert();
-              if (soundEnabled) stopAudioAndTimer();
-              setSoundEnabled((s) => !s);
-            }}
-            aria-label="สลับเสียงเตือน 10 วินาที"
-            className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-              soundEnabled
-                ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                : 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/50 text-slate-500 dark:text-slate-500'
-            }`}
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-            ) : (
-              <VolumeX className="h-4 w-4" />
-            )}
-            เสียง 10 วิ
-          </button>
+          {!alertsDisabled && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAudioAlert();
+                  if (soundEnabled) stopAudioAndTimer();
+                  setSoundEnabled((s) => !s);
+                }}
+                aria-label="สลับเสียงเตือน 10 วินาที"
+                className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  soundEnabled
+                    ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/50 text-slate-500 dark:text-slate-500'
+                }`}
+              >
+                {soundEnabled ? (
+                  <Volume2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                ) : (
+                  <VolumeX className="h-4 w-4" />
+                )}
+                เสียง 10 วิ
+              </button>
 
-          {!isWebMode && (
-            <button
-              type="button"
-              onClick={() => {
-                unlockAudioAlert();
-                setSoundEnabled(true);
-                trigger10sSound('SELL', true);
-              }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-950/50 px-3.5 text-[13px] font-medium text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0 transition-colors hover:bg-blue-100 dark:hover:bg-blue-900/60"
-            >
-              <Bell className="h-3.5 w-3.5" />
-              ทดสอบเสียง
-            </button>
-          )}
+              {!isWebMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockAudioAlert();
+                    setSoundEnabled(true);
+                    trigger10sSound('SELL', true);
+                  }}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-950/50 px-3.5 text-[13px] font-medium text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0 transition-colors hover:bg-blue-100 dark:hover:bg-blue-900/60"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  ทดสอบเสียง
+                </button>
+              )}
 
-          <select
-            aria-label="เงื่อนไขทิศทาง ท่า T01"
-            value={directionFilter}
-            onChange={(e) =>
-              void handleDirectionChange(e.target.value as StochM1DirectionFilter)
-            }
-            className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-[13px] font-medium text-slate-700 dark:text-slate-200 focus:border-blue-600 focus:outline-none"
-          >
-            <option value="both">ท่า T01 ทั้ง BUY &amp; SELL</option>
-            <option value="under20_only">เฉพาะ BUY (M15 ขึ้น + M1 &lt; 20)</option>
-            <option value="over80_only">เฉพาะ SELL (M15 ลง + M1 &gt; 80)</option>
-          </select>
+              <select
+                aria-label="เงื่อนไขทิศทาง ท่า T01"
+                value={directionFilter}
+                onChange={(e) =>
+                  void handleDirectionChange(e.target.value as StochM1DirectionFilter)
+                }
+                className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-[13px] font-medium text-slate-700 dark:text-slate-200 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="both">ท่า T01 ทั้ง BUY &amp; SELL</option>
+                <option value="under20_only">เฉพาะ BUY (M15 ขึ้น + M1 &lt; 20)</option>
+                <option value="over80_only">เฉพาะ SELL (M15 ลง + M1 &gt; 80)</option>
+              </select>
 
-          {soundSecondsLeft > 0 && (
-            <button
-              type="button"
-              onClick={stopAudioAndTimer}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 text-[13px] font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-amber-700"
-            >
-              <Square className="h-3.5 w-3.5" />
-              หยุด ({soundSecondsLeft}s)
-            </button>
+              {soundSecondsLeft > 0 && (
+                <button
+                  type="button"
+                  onClick={stopAudioAndTimer}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 text-[13px] font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-amber-700"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                  หยุด ({soundSecondsLeft}s)
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -2192,7 +2202,23 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       </div>
 
       {/* Bottom Alert Status Card matching reference screenshot (Studio/sim mode only; hidden on live web) */}
-      {!isWebMode && (
+      {!isWebMode && (alertsDisabled ? (
+        <div
+          className={`${
+            isCombinedBottom ? 'order-4 ' : ''
+          }rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] p-4 sm:p-5 flex items-start gap-3`}
+        >
+          <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-sky-500" />
+          <div>
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              หน้ากราฟ {symbol} (ดูกราฟอย่างเดียว · ไม่ส่งแจ้งเตือน)
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              ปิดเสียงเตือน, Telegram และ Push Notification สำหรับ {symbol} แล้ว — ระบบส่งแจ้งเตือนเฉพาะ US100 เท่านั้น
+            </p>
+          </div>
+        </div>
+      ) : (
       <div
         className={`${
           isCombinedBottom ? 'order-4 ' : ''
@@ -2457,7 +2483,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           </div>
         </details>
       </div>
-      )}
+      ))}
     </section>
   );
 };
