@@ -965,8 +965,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
     return () => window.clearInterval(timer);
   }, [feedMode, isPlaying]);
 
-  // Show up to 240 candles so users can pan much further back in history
-  const visibleSliceCount = 240;
+  // Show up to 720 candles so users can swipe far back in history
+  const visibleSliceCount = 720;
   const visibleStartIdx = Math.max(0, seriesState.bars.length - visibleSliceCount);
   const visibleBars = useMemo(
     () => seriesState.bars.slice(visibleStartIdx),
@@ -986,7 +986,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         if (directionFilter === 'buy_only' && seg.triggeredDirection !== 'BUY') return false;
         return true;
       })
-      .slice(-24)
+      .slice(-60)
       .map((seg) => ({
         ...seg,
         visStart: Math.max(0, seg.originIndex - visibleStartIdx),
@@ -1197,6 +1197,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
     if (!el) return;
 
     const handleTouchStart = (e: TouchEvent) => {
+      expectedAutoScrollRef.current = null;
       if (e.touches.length === 2) {
         if (e.cancelable) e.preventDefault();
         const t0 = e.touches[0];
@@ -1900,6 +1901,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
             <div
               ref={chartScrollRef}
               onPointerDown={(e) => {
+                expectedAutoScrollRef.current = null;
                 if (e.pointerType !== 'mouse' || e.button !== 0) return;
                 const el = chartScrollRef.current;
                 if (!el) return;
@@ -1940,8 +1942,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 expectedAutoScrollRef.current = null;
                 userPannedChartRef.current = true;
               }}
-              className={`relative flex-1 min-w-0 overflow-x-auto cursor-grab active:cursor-grabbing ${
-                freePanMode ? 'touch-none' : 'touch-pan-y'
+              className={`relative flex-1 min-w-0 overflow-x-auto overscroll-x-contain cursor-grab active:cursor-grabbing ${
+                freePanMode ? 'touch-none' : 'touch-auto'
               }`}
             >
               <svg

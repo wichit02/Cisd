@@ -1194,7 +1194,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return () => window.clearInterval(timer);
   }, [feedMode, isPlaying]);
 
-  const visibleSliceCount = 240;
+  const visibleSliceCount = 900;
   const visibleStartIdx = Math.max(0, seriesState.bars.length - visibleSliceCount);
   const visibleBars = useMemo(
     () => seriesState.bars.slice(visibleStartIdx),
@@ -1317,6 +1317,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     if (!el) return;
 
     const handleTouchStart = (e: TouchEvent) => {
+      expectedAutoScrollRef.current = null;
       if (e.touches.length === 2) {
         if (e.cancelable) e.preventDefault();
         const t0 = e.touches[0];
@@ -2077,6 +2078,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             <div
               ref={chartScrollRef}
               onPointerDown={(e) => {
+                expectedAutoScrollRef.current = null;
                 if (e.pointerType !== 'mouse' || e.button !== 0) return;
                 const el = chartScrollRef.current;
                 if (!el) return;
@@ -2118,8 +2120,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 expectedAutoScrollRef.current = null;
                 userPannedChartRef.current = true;
               }}
-              className={`relative w-full overflow-x-auto cursor-grab active:cursor-grabbing ${
-                freePanMode ? 'touch-none' : 'touch-pan-y'
+              className={`relative w-full overflow-x-auto overscroll-x-contain cursor-grab active:cursor-grabbing ${
+                freePanMode ? 'touch-none' : 'touch-auto'
               }`}
             >
               <svg

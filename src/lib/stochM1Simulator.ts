@@ -44,7 +44,7 @@ export function planNextStochM1CloseDelta(
 
 export function generateInitialStochM1Series(
   symbol: TradingSymbol = 'US100',
-  count = 110
+  count = 420
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
   const barStep = spec.stepSize * 0.42;
