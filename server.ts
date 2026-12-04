@@ -2039,13 +2039,13 @@ const YAHOO_CISD_PARAMS: Record<
 > = {
   H4: {
     interval: '1h',
-    range: '60d',
+    range: '180d',
     bucketMinutes: 240,
     xmBucketHours: 4,
     maxAgeMinutes: 300,
     cacheMs: 3000,
   },
-  M15: { interval: '15m', range: '15d', bucketMinutes: 15, maxAgeMinutes: 45, cacheMs: 1500 },
+  M15: { interval: '15m', range: '30d', bucketMinutes: 15, maxAgeMinutes: 45, cacheMs: 1500 },
 };
 
 function formatCisdTimeLabel(date: Date, timeframe: CisdTimeframe): string {
@@ -2423,7 +2423,7 @@ async function fetchYahooCisd(
     };
   });
 
-  const recentSlice = cleaned.slice(-240).map((b, idx) => ({ ...b, index: idx }));
+  const recentSlice = cleaned.slice(-720).map((b, idx) => ({ ...b, index: idx }));
   if (recentSlice.length < 15) {
     throw new Error(`ข้อมูล ${timeframe} ไม่เพียงพอสำหรับตรวจจับระดับ CISD`);
   }
@@ -2615,7 +2615,7 @@ function buildCisdFeedFromBars(params: {
     }
   }
 
-  const recentSlice = sorted.slice(-240).map((b, idx) => {
+  const recentSlice = sorted.slice(-720).map((b, idx) => {
     const dt = new Date(b.tsSec * 1000);
     return {
       index: idx,
@@ -2739,9 +2739,9 @@ function applyTvSeriesUpdate(targetMap: Map<number, StreamOhlcBar>, items: any[]
     }
     targetMap.set(tsSec, { tsSec, open, high, low, close });
   }
-  if (targetMap.size > 480) {
+  if (targetMap.size > 1500) {
     const sortedKeys = [...targetMap.keys()].sort((a, b) => a - b);
-    const removeCount = sortedKeys.length - 420;
+    const removeCount = sortedKeys.length - 1350;
     for (let i = 0; i < removeCount; i++) {
       targetMap.delete(sortedKeys[i]);
     }
@@ -2815,15 +2815,15 @@ function connectCfdWebSocket(symbol: TradingSymbol) {
     const resolvedSpec = `=${JSON.stringify({ symbol: brokerSym, adjustment: 'splits' })}`;
     sendTvPacket(ws, 'chart_create_session', [cs1, '']);
     sendTvPacket(ws, 'resolve_symbol', [cs1, 'sds_sym_1', resolvedSpec]);
-    sendTvPacket(ws, 'create_series', [cs1, 'sds_1', 's1', 'sds_sym_1', '1', 360, '']);
+    sendTvPacket(ws, 'create_series', [cs1, 'sds_1', 's1', 'sds_sym_1', '1', 1000, '']);
 
     sendTvPacket(ws, 'chart_create_session', [cs15, '']);
     sendTvPacket(ws, 'resolve_symbol', [cs15, 'sds_sym_15', resolvedSpec]);
-    sendTvPacket(ws, 'create_series', [cs15, 'sds_15', 's1', 'sds_sym_15', '15', 300, '']);
+    sendTvPacket(ws, 'create_series', [cs15, 'sds_15', 's1', 'sds_sym_15', '15', 800, '']);
 
     sendTvPacket(ws, 'chart_create_session', [cs240, '']);
     sendTvPacket(ws, 'resolve_symbol', [cs240, 'sds_sym_240', resolvedSpec]);
-    sendTvPacket(ws, 'create_series', [cs240, 'sds_240', 's1', 'sds_sym_240', '240', 240, '']);
+    sendTvPacket(ws, 'create_series', [cs240, 'sds_240', 's1', 'sds_sym_240', '240', 600, '']);
   };
 
   ws.onmessage = (ev: any) => {
@@ -3081,7 +3081,7 @@ function buildStochM1FeedFromBars(params: {
     }
   }
 
-  const recentSlice = sorted.slice(-300).map((b, idx) => {
+  const recentSlice = sorted.slice(-900).map((b, idx) => {
     const dt = new Date(b.tsSec * 1000);
     return {
       index: idx,
@@ -3129,7 +3129,7 @@ async function fetchYahooStochM1(symbol: TradingSymbol): Promise<StochM1FeedResu
   const mapping = YAHOO_SYMBOL_MAP[symbol];
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
     mapping.ticker
-  )}?interval=1m&range=1d&includePrePost=true`;
+  )}?interval=1m&range=5d&includePrePost=true`;
 
   const calibration =
     symbol === 'US100'

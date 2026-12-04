@@ -72,7 +72,7 @@ function getTimeframePhaseShift(timeframe: CisdTimeframe): number {
 export function generateInitialCisdSeries(
   symbol: TradingSymbol = 'US100',
   timeframe: CisdTimeframe = 'M15',
-  count = 96
+  count = 360
 ): CisdDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
   const tfMeta = CISD_TIMEFRAME_MAP[timeframe] || CISD_TIMEFRAME_MAP.M15;
@@ -115,7 +115,7 @@ export function generateInitialCisdSeries(
 
 export function generateInitialM15Series(
   symbol: TradingSymbol = 'US100',
-  count = 96
+  count = 360
 ): CisdDetectionResult {
   return generateInitialCisdSeries(symbol, 'M15', count);
 }
