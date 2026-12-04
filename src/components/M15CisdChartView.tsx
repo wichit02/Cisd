@@ -236,11 +236,13 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const [copiedBridgeUrl, setCopiedBridgeUrl] = useState(false);
   const [alertToast, setAlertToast] = useState<AlertToastFeedback | null>(null);
 
-  const [xZoom, setXZoom] = useState<number>(1);
+  const DEFAULT_X_ZOOM = 0.45;
+  const [xZoom, setXZoom] = useState<number>(DEFAULT_X_ZOOM);
   const [yZoom, setYZoom] = useState<number>(1);
   const [yShift, setYShift] = useState<number>(0);
   const [freePanMode, setFreePanMode] = useState<boolean>(false);
   const [viewportW, setViewportW] = useState<number>(360);
+  const [viewBarRange, setViewBarRange] = useState<{ start: number; end: number } | null>(null);
 
   const serverM15StandaloneRef = useRef<boolean>(true);
   const isFetchingLiveRef = useRef<boolean>(false);
@@ -260,6 +262,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   yShiftRef.current = yShift;
   const freePanRef = useRef<boolean>(freePanMode);
   freePanRef.current = freePanMode;
+  const viewRangeSettleTimerRef = useRef<number | null>(null);
+  const visibleBarsLenRef = useRef<number>(0);
   const pendingZoomAnchorRef = useRef<{ barFloat: number; anchorOffsetPx: number } | null>(null);
   const pinchStateRef = useRef<{
     startDist: number;
@@ -1077,21 +1081,35 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   ]);
 
   const chartMetrics = useMemo(() => {
-    const highs = visibleBars.map((b) => b.high);
-    const lows = visibleBars.map((b) => b.low);
+    const fallbackStart = Math.max(0, visibleBars.length - 85);
+    const fallbackEnd = Math.max(0, visibleBars.length - 1);
+    const winStart = viewBarRange
+      ? Math.max(0, Math.min(fallbackEnd, viewBarRange.start))
+      : fallbackStart;
+    const winEnd = viewBarRange
+      ? Math.max(winStart, Math.min(fallbackEnd, viewBarRange.end))
+      : fallbackEnd;
+    const windowBars = visibleBars.slice(winStart, winEnd + 1);
+    const sampleBars = windowBars.length >= 4 ? windowBars : visibleBars;
+    const highs = sampleBars.map((b) => b.high);
+    const lows = sampleBars.map((b) => b.low);
     for (const seg of visibleSegments) {
-      highs.push(seg.level);
-      lows.push(seg.level);
+      if (seg.visTrigger >= winStart && seg.visStart <= winEnd) {
+        highs.push(seg.level);
+        lows.push(seg.level);
+      }
     }
-    for (const watch of activeWatchSegments) {
-      highs.push(watch.level);
-      lows.push(watch.level);
+    if (winEnd >= Math.max(0, visibleBars.length - 12)) {
+      for (const watch of activeWatchSegments) {
+        highs.push(watch.level);
+        lows.push(watch.level);
+      }
     }
-    const maxPrice = Math.max(...highs);
-    const minPrice = Math.min(...lows);
+    const maxPrice = highs.length ? Math.max(...highs) : spec.basePrice + 10;
+    const minPrice = lows.length ? Math.min(...lows) : spec.basePrice - 10;
     const span = maxPrice - minPrice || spec.stepSize;
-    const baseTop = maxPrice + span * 0.14;
-    const baseBottom = minPrice - span * 0.14;
+    const baseTop = maxPrice + span * 0.24;
+    const baseBottom = minPrice - span * 0.24;
     const mid = (baseTop + baseBottom) / 2;
     const halfSpan = Math.max(spec.stepSize, (baseTop - baseBottom) / 2);
     const effectiveHalfSpan = halfSpan / yZoom;
@@ -1100,7 +1118,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       priceTop: center + effectiveHalfSpan,
       priceBottom: center - effectiveHalfSpan,
     };
-  }, [visibleBars, visibleSegments, activeWatchSegments, spec.stepSize, yZoom, yShift]);
+  }, [visibleBars, viewBarRange, visibleSegments, activeWatchSegments, spec.basePrice, spec.stepSize, yZoom, yShift]);
 
   const activeBar =
     hoveredIdx !== null && visibleBars[hoveredIdx]
@@ -1132,15 +1150,60 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const slotW = 7.6 * xZoom;
   const candleW = Math.max(2, Math.min(18, 4.6 * xZoom));
   const activeCandlesW = Math.max(1, visibleBars.length) * slotW;
-  const rightWhitespaceW = 215;
+  const rightWhitespaceW = 145;
   const minSvgW = Math.ceil(Math.max(280, viewportW) / SVG_SCALE);
   const plotLeft = padL;
   const plotRight = Math.max(minSvgW - padR, Math.round(padL + activeCandlesW + rightWhitespaceW));
   const svgW = plotRight + padR;
   const renderedSvgW = Math.round(svgW * SVG_SCALE);
 
+  visibleBarsLenRef.current = visibleBars.length;
   const svgGeomRef = useRef({ plotLeft, slotW, svgW, plotInnerH });
   svgGeomRef.current = { plotLeft, slotW, svgW, plotInnerH };
+
+  const syncViewBarRangeFromEl = useCallback((el: HTMLDivElement, forceImmediate = false) => {
+    const totalBars = visibleBarsLenRef.current;
+    if (totalBars === 0 || el.scrollWidth <= 0) return;
+    const { plotLeft: pL, slotW: sW, svgW: sWTotal } = svgGeomRef.current;
+    const cssRatio = el.scrollWidth / sWTotal || SVG_SCALE;
+    const svgLeft = el.scrollLeft / cssRatio;
+    const svgRight = (el.scrollLeft + el.clientWidth) / cssRatio;
+    let start = Math.max(0, Math.floor((svgLeft - (pL + 6)) / sW) - 2);
+    let end = Math.min(totalBars - 1, Math.ceil((svgRight - (pL + 6)) / sW) + 2);
+    if (end - start < 14) {
+      start = Math.max(0, totalBars - 85);
+      end = Math.max(0, totalBars - 1);
+    }
+    setViewBarRange((prev) => {
+      if (
+        prev &&
+        (forceImmediate
+          ? prev.start === start && prev.end === end
+          : Math.abs(prev.start - start) < 6 && Math.abs(prev.end - end) < 6)
+      ) {
+        return prev;
+      }
+      return { start, end };
+    });
+    if (!forceImmediate) {
+      if (viewRangeSettleTimerRef.current !== null) {
+        window.clearTimeout(viewRangeSettleTimerRef.current);
+      }
+      viewRangeSettleTimerRef.current = window.setTimeout(() => {
+        viewRangeSettleTimerRef.current = null;
+        const currEl = chartScrollRef.current;
+        if (currEl) syncViewBarRangeFromEl(currEl, true);
+      }, 110);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (viewRangeSettleTimerRef.current !== null) {
+        window.clearTimeout(viewRangeSettleTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const el = chartScrollRef.current;
@@ -1162,7 +1225,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const applyHorizontalZoom = useCallback(
     (nextZoomRaw: number, anchorOffsetPx?: number) => {
       const el = chartScrollRef.current;
-      const nextZoom = Math.max(0.35, Math.min(3.5, Number(nextZoomRaw.toFixed(4))));
+      const nextZoom = Math.max(0.25, Math.min(3.5, Number(nextZoomRaw.toFixed(4))));
       if (Math.abs(nextZoom - xZoomRef.current) < 0.0005) return;
       if (el && el.scrollWidth > 0) {
         const offsetPx = anchorOffsetPx ?? el.clientWidth * 0.5;
@@ -1190,7 +1253,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
     const targetScroll = Math.max(0, Math.min(maxScroll, Math.round(newCssX - anchor.anchorOffsetPx)));
     expectedAutoScrollRef.current = targetScroll;
     el.scrollLeft = targetScroll;
-  }, [xZoom, renderedSvgW, svgW, slotW, plotLeft]);
+    syncViewBarRangeFromEl(el, true);
+  }, [xZoom, renderedSvgW, svgW, slotW, plotLeft, syncViewBarRangeFromEl]);
 
   useEffect(() => {
     const el = chartScrollRef.current;
@@ -1234,7 +1298,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         const rect = el.getBoundingClientRect();
         const midOffsetPx = (t0.clientX + t1.clientX) / 2 - rect.left;
         const nextZoom = Math.max(
-          0.35,
+          0.25,
           Math.min(3.5, Number((pinchStateRef.current.startZoom * (dist / pinchStateRef.current.startDist)).toFixed(4)))
         );
         pendingZoomAnchorRef.current = {
@@ -1251,6 +1315,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         touchPanRef.current = { lastX: tx, lastY: ty };
         userPannedChartRef.current = true;
         el.scrollLeft -= dx;
+        syncViewBarRangeFromEl(el, false);
         if (dy !== 0) {
           const deltaShift = dy / (svgGeomRef.current.plotInnerH * SVG_SCALE) / yZoomRef.current;
           setYShift((s) => Math.max(-2.5, Math.min(2.5, s + deltaShift)));
@@ -1294,12 +1359,13 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       el.removeEventListener('touchcancel', handleTouchEnd);
       el.removeEventListener('wheel', handleWheel);
     };
-  }, [applyHorizontalZoom]);
+  }, [applyHorizontalZoom, syncViewBarRangeFromEl]);
 
   useEffect(() => {
     userPannedChartRef.current = false;
     setYZoom(1);
     setYShift(0);
+    setViewBarRange(null);
   }, [activeTimeframe, feedMode, symbol]);
 
   useEffect(() => {
@@ -1322,6 +1388,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
       if (maxScroll <= 0) {
         expectedAutoScrollRef.current = null;
+        syncViewBarRangeFromEl(el, true);
         return;
       }
       const { plotLeft: pL, slotW: sW, svgW: sWTotal } = svgGeomRef.current;
@@ -1330,14 +1397,15 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       const latestCandlePx = (latestCandleSvgX / sWTotal) * el.scrollWidth;
       const targetScroll = Math.max(
         0,
-        Math.min(maxScroll, Math.round(latestCandlePx - el.clientWidth * 0.65))
+        Math.min(maxScroll, Math.round(latestCandlePx - el.clientWidth * 0.62))
       );
       expectedAutoScrollRef.current = targetScroll;
       el.scrollLeft = targetScroll;
+      syncViewBarRangeFromEl(el, true);
     });
 
     return () => window.cancelAnimationFrame(rafId);
-  }, [activeTimeframe, feedMode, isWebMode, visibleBars.length, viewportW]);
+  }, [activeTimeframe, feedMode, isWebMode, visibleBars.length, viewportW, syncViewBarRangeFromEl]);
 
   const priceToY = (p: number) => {
     const ratio =
@@ -1827,7 +1895,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => applyHorizontalZoom(1)}
+                onClick={() => applyHorizontalZoom(DEFAULT_X_ZOOM)}
                 title="รีเซ็ตซูมแนวนอน"
                 className="px-2 text-[11px] font-medium text-slate-300 hover:text-white"
               >
@@ -1932,6 +2000,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               onScroll={() => {
                 const el = chartScrollRef.current;
                 if (!el) return;
+                syncViewBarRangeFromEl(el, false);
                 if (
                   expectedAutoScrollRef.current !== null &&
                   Math.abs(el.scrollLeft - expectedAutoScrollRef.current) <= 4
