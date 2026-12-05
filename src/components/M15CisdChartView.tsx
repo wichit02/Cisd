@@ -1137,7 +1137,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
 
   // Geometry matching MT5 Black Terminal Layout + pinned right price scale
   const SVG_SCALE = 0.78;
-  const cssPriceAxisW = 64;
+  const cssPriceAxisW = 68;
   const priceAxisSvgW = Math.round(cssPriceAxisW / SVG_SCALE);
   const priceH = isCombinedTop ? 310 : 420;
   const plotInnerH = priceH - 34;
@@ -2182,30 +2182,15 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                     );
                   })}
 
-                  {/* Current Bid/Close Price Line */}
-                  <line
-                    x1={plotLeft}
-                    y1={latestCloseY - 1.5}
-                    x2={svgW}
-                    y2={latestCloseY - 1.5}
-                    stroke={tickFlash === 'up' ? '#2563eb' : '#b91c1c'}
-                    strokeWidth="0.95"
-                    opacity={0.9}
-                  />
+                  {/* Current Running Price Line (Single Clean Gray Line, No Spread) */}
                   <line
                     x1={plotLeft}
                     y1={latestCloseY}
-                    x2={plotRight}
+                    x2={svgW}
                     y2={latestCloseY}
-                    stroke={
-                      tickFlash === 'up'
-                        ? '#38bdf8'
-                        : tickFlash === 'down'
-                        ? '#f87171'
-                        : '#6b7280'
-                    }
-                    strokeWidth="0.95"
-                    opacity={0.85}
+                    stroke="#737373"
+                    strokeWidth="1"
+                    opacity={0.95}
                   />
                 </g>
 
@@ -2369,7 +2354,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
 
               {/* Live Price + Bar Countdown Badge */}
               <g
-                transform={`translate(2, ${Math.min(
+                transform={`translate(1, ${Math.min(
                   Math.max(latestCloseY - 12, 6),
                   priceH - 38
                 )})`}
@@ -2377,30 +2362,18 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 <rect
                   x={0}
                   y={0}
-                  width={priceAxisSvgW - 4}
+                  width={priceAxisSvgW - 3}
                   height={33}
-                  rx={3}
-                  fill={
-                    tickFlash === 'up'
-                      ? '#1d4ed8'
-                      : tickFlash === 'down'
-                      ? '#b91c1c'
-                      : '#dc2626'
-                  }
-                  stroke={
-                    tickFlash === 'up'
-                      ? '#60a5fa'
-                      : tickFlash === 'down'
-                      ? '#f87171'
-                      : '#ef4444'
-                  }
+                  rx={0}
+                  fill="#404040"
+                  stroke="#525252"
                   strokeWidth="0.75"
                 />
                 <text
                   x={5}
                   y={14}
                   fontSize="12"
-                  fontWeight="700"
+                  fontWeight="500"
                   fill="#ffffff"
                   className="font-mono tabular-nums"
                 >
@@ -2409,8 +2382,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 <text
                   x={5}
                   y={28}
-                  fontSize="11"
-                  fill="#fee2e2"
+                  fontSize="11.5"
+                  fill="#e5e7eb"
                   className="font-mono tabular-nums"
                 >
                   {feedMode === 'live'
