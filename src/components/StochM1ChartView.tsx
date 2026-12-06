@@ -28,7 +28,7 @@ import {
   type LastStochSwitchInfo,
   type StochM1Bar,
   type StochSide,
-  detectStochOnBars,
+  updateFormingBarWprOnly,
 } from '../lib/stochDetector';
 import {
   appendNextStochM1Bar,
@@ -134,6 +134,29 @@ function formatM1Countdown(): string {
   return `00:${String(remaining === 60 ? 0 : remaining).padStart(2, '0')}`;
 }
 
+const LiveM1CountdownText: React.FC = React.memo(() => {
+  const [text, setText] = useState<string>(() => formatM1Countdown());
+  useEffect(() => {
+    setText(formatM1Countdown());
+    const id = window.setInterval(() => {
+      const next = formatM1Countdown();
+      setText((prev) => (prev === next ? prev : next));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return (
+    <text
+      x={5}
+      y={27}
+      fontSize="11.5"
+      fill="#e5e7eb"
+      className="font-mono tabular-nums"
+    >
+      {text}
+    </text>
+  );
+});
+
 const globalAlertedLiveBarKeys = new Set<string>();
 
 function markGlobalAlertedLiveBarKey(key: string) {
@@ -166,7 +189,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const [marketState, setMarketState] = useState<string>('');
   const [isLoadingLive, setIsLoadingLive] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
-  const [barCountdown, setBarCountdown] = useState<string>(() => formatM1Countdown());
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -246,6 +268,17 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const freePanRef = useRef<boolean>(freePanMode);
   freePanRef.current = freePanMode;
   const viewRangeSettleTimerRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const pinchRafRef = useRef<number | null>(null);
+  const pendingPinchStateRef = useRef<{
+    nextZoom: number;
+    barFloat: number;
+    anchorOffsetPx: number;
+  } | null>(null);
+  const freePanRafRef = useRef<number | null>(null);
+  const pendingYShiftDeltaRef = useRef<number>(0);
+  const yZoomRafRef = useRef<number | null>(null);
+  const pendingYZoomRef = useRef<number | null>(null);
   const visibleBarsLenRef = useRef<number>(0);
   const pendingZoomAnchorRef = useRef<{ barFloat: number; anchorOffsetPx: number } | null>(null);
   const pinchStateRef = useRef<{
@@ -282,9 +315,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   barsRef.current = seriesState.bars;
 
   useEffect(() => {
-    setBarCountdown(formatM1Countdown());
     const id = window.setInterval(() => {
-      setBarCountdown(formatM1Countdown());
       if (feedMode === 'live') {
         const currBucket = Math.floor(Date.now() / 60000);
         const prev = prevRolloverBucketRef.current;
@@ -573,16 +604,41 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         const data = (await res.json()) as LiveStochFeedResponse;
 
         if (updateChart) {
-          setSeriesState({
-            bars: data.bars,
-            currentSide: data.currentSide,
-            latestStochK: data.latestStochK,
-            latestClosedStochK: data.latestClosedStochK,
-            lastSwitchInfo: data.lastSwitchInfo,
+          setSeriesState((prev) => {
+            const prevLen = prev.bars.length;
+            const nextLen = data.bars.length;
+            if (prevLen > 0 && prevLen === nextLen) {
+              const pLast = prev.bars[prevLen - 1];
+              const nLast = data.bars[nextLen - 1];
+              const pClosed = prev.bars[prevLen - 2];
+              const nClosed = data.bars[nextLen - 2];
+              if (
+                pLast?.timestampIso === nLast?.timestampIso &&
+                pLast?.close === nLast?.close &&
+                pLast?.high === nLast?.high &&
+                pLast?.low === nLast?.low &&
+                pClosed?.timestampIso === nClosed?.timestampIso &&
+                prev.currentSide === data.currentSide &&
+                prev.latestStochK === data.latestStochK
+              ) {
+                return prev;
+              }
+            }
+            return {
+              bars: data.bars,
+              currentSide: data.currentSide,
+              latestStochK: data.latestStochK,
+              latestClosedStochK: data.latestClosedStochK,
+              lastSwitchInfo: data.lastSwitchInfo,
+            };
           });
-          setMarketState(data.marketState);
-          if (data.feedProvider) setFeedProvider(data.feedProvider);
-          if (data.brokerSymbol) setBrokerSymbolLabel(data.brokerSymbol);
+          setMarketState((prev) => (prev === data.marketState ? prev : data.marketState));
+          if (data.feedProvider) {
+            setFeedProvider((prev) => (prev === data.feedProvider ? prev : data.feedProvider!));
+          }
+          if (data.brokerSymbol) {
+            setBrokerSymbolLabel((prev) => (prev === data.brokerSymbol ? prev : data.brokerSymbol!));
+          }
           if (data.serverLastSide !== undefined) {
             setServerLastSide(data.serverLastSide);
             if (activeLiveSideRef.current === null && data.serverLastSide !== null) {
@@ -766,22 +822,24 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       };
       if (!Number.isFinite(tick.price) || tick.price <= 0) return;
 
-      setMarketState(tick.marketState);
-      if (tick.feedProvider) setFeedProvider(tick.feedProvider);
-      setLastTickTime(
-        new Date(tick.fetchedAt).toLocaleTimeString('th-TH', {
+      setMarketState((prev) => (prev === tick.marketState ? prev : tick.marketState));
+      if (tick.feedProvider) {
+        setFeedProvider((prev) => (prev === tick.feedProvider ? prev : tick.feedProvider!));
+      }
+      if (!isWebMode) {
+        const nextTickTimeStr = new Date(tick.fetchedAt).toLocaleTimeString('th-TH', {
           hour: '2-digit',
           minute: '2-digit',
           second: '2-digit',
           hour12: false,
-        })
-      );
+        });
+        setLastTickTime((prev) => (prev === nextTickTimeStr ? prev : nextTickTimeStr));
+      }
 
       setSeriesState((prev) => {
         if (prev.bars.length === 0) return prev;
-        const lastIdx = prev.bars.length - 1;
-        const lastBar = prev.bars[lastIdx];
-        if (tick.price !== lastBar.close) {
+        const lastBar = prev.bars[prev.bars.length - 1];
+        if (!isWebMode && tick.price !== lastBar.close) {
           setTickFlash(tick.price > lastBar.close ? 'up' : 'down');
           if (tickFlashTimerRef.current !== null) {
             window.clearTimeout(tickFlashTimerRef.current);
@@ -790,16 +848,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             setTickFlash(null);
           }, 700);
         }
-        const updatedRaw = prev.bars.map((b, idx) => {
-          if (idx !== lastIdx) return b;
-          return {
-            ...b,
-            close: tick.price,
-            high: Math.max(b.high, tick.price),
-            low: Math.min(b.low, tick.price),
-          };
-        });
-        return detectStochOnBars(updatedRaw, { excludeLastBar: true });
+        return updateFormingBarWprOnly(prev, tick.price);
       });
     } catch {
       // Transient tick error; 2s bar polling keeps state synced
@@ -1273,6 +1322,19 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const syncViewBarRangeFromEl = useCallback((el: HTMLDivElement, forceImmediate = false) => {
     const totalBars = visibleBarsLenRef.current;
     if (totalBars === 0 || el.scrollWidth <= 0) return;
+
+    if (!forceImmediate) {
+      if (viewRangeSettleTimerRef.current !== null) {
+        window.clearTimeout(viewRangeSettleTimerRef.current);
+      }
+      viewRangeSettleTimerRef.current = window.setTimeout(() => {
+        viewRangeSettleTimerRef.current = null;
+        const currEl = chartScrollRef.current;
+        if (currEl) syncViewBarRangeFromEl(currEl, true);
+      }, 120);
+      return;
+    }
+
     const { plotLeft: pL, slotW: sW, svgW: sWTotal } = svgGeomRef.current;
     const cssRatio = el.scrollWidth / sWTotal || SVG_SCALE;
     const svgLeft = el.scrollLeft / cssRatio;
@@ -1284,26 +1346,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       end = Math.max(0, totalBars - 1);
     }
     setViewBarRange((prev) => {
-      if (
-        prev &&
-        (forceImmediate
-          ? prev.start === start && prev.end === end
-          : Math.abs(prev.start - start) < 6 && Math.abs(prev.end - end) < 6)
-      ) {
+      if (prev && prev.start === start && prev.end === end) {
         return prev;
       }
       return { start, end };
     });
-    if (!forceImmediate) {
-      if (viewRangeSettleTimerRef.current !== null) {
-        window.clearTimeout(viewRangeSettleTimerRef.current);
-      }
-      viewRangeSettleTimerRef.current = window.setTimeout(() => {
-        viewRangeSettleTimerRef.current = null;
-        const currEl = chartScrollRef.current;
-        if (currEl) syncViewBarRangeFromEl(currEl, true);
-      }, 110);
-    }
   }, []);
 
   useEffect(() => {
@@ -1311,15 +1358,41 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (viewRangeSettleTimerRef.current !== null) {
         window.clearTimeout(viewRangeSettleTimerRef.current);
       }
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+      if (pinchRafRef.current !== null) {
+        window.cancelAnimationFrame(pinchRafRef.current);
+      }
+      if (freePanRafRef.current !== null) {
+        window.cancelAnimationFrame(freePanRafRef.current);
+      }
+      if (yZoomRafRef.current !== null) {
+        window.cancelAnimationFrame(yZoomRafRef.current);
+      }
     };
   }, []);
 
   const syncVisibleViewportWindow = useCallback(
     (el: HTMLDivElement, forceImmediateRange = false) => {
-      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-      const panned = maxScroll - el.scrollLeft > 42;
-      setIsPannedLeft((prev) => (prev === panned ? prev : panned));
-      syncViewBarRangeFromEl(el, forceImmediateRange);
+      if (forceImmediateRange) {
+        const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+        const panned = maxScroll - el.scrollLeft > 42;
+        setIsPannedLeft((prev) => (prev === panned ? prev : panned));
+        syncViewBarRangeFromEl(el, true);
+        return;
+      }
+      syncViewBarRangeFromEl(el, false);
+      if (scrollRafRef.current === null) {
+        scrollRafRef.current = window.requestAnimationFrame(() => {
+          scrollRafRef.current = null;
+          const curr = chartScrollRef.current;
+          if (!curr) return;
+          const maxScroll = Math.max(0, curr.scrollWidth - curr.clientWidth);
+          const panned = maxScroll - curr.scrollLeft > 42;
+          setIsPannedLeft((prev) => (prev === panned ? prev : panned));
+        });
+      }
     },
     [syncViewBarRangeFromEl]
   );
@@ -1379,10 +1452,88 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     const el = chartScrollRef.current;
     if (!el) return;
 
+    let activeTouchMoveAttached = false;
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStateRef.current) {
+        if (e.cancelable) e.preventDefault();
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        const rect = el.getBoundingClientRect();
+        const midOffsetPx = (t0.clientX + t1.clientX) / 2 - rect.left;
+        const nextZoom = Math.max(
+          0.25,
+          Math.min(
+            3.5,
+            Number((pinchStateRef.current.startZoom * (dist / pinchStateRef.current.startDist)).toFixed(4))
+          )
+        );
+        pendingPinchStateRef.current = {
+          nextZoom,
+          barFloat: pinchStateRef.current.anchorBarFloat,
+          anchorOffsetPx: midOffsetPx,
+        };
+        if (pinchRafRef.current === null) {
+          pinchRafRef.current = window.requestAnimationFrame(() => {
+            pinchRafRef.current = null;
+            const p = pendingPinchStateRef.current;
+            if (!p) return;
+            pendingZoomAnchorRef.current = {
+              barFloat: p.barFloat,
+              anchorOffsetPx: p.anchorOffsetPx,
+            };
+            setXZoom(p.nextZoom);
+          });
+        }
+      } else if (e.touches.length === 1 && freePanRef.current && touchPanRef.current) {
+        if (e.cancelable) e.preventDefault();
+        const tx = e.touches[0].clientX;
+        const ty = e.touches[0].clientY;
+        const dx = tx - touchPanRef.current.lastX;
+        const dy = ty - touchPanRef.current.lastY;
+        touchPanRef.current = { lastX: tx, lastY: ty };
+        userPannedChartRef.current = true;
+        el.scrollLeft -= dx;
+        syncVisibleViewportWindow(el, false);
+        if (dy !== 0) {
+          const deltaShift = dy / (svgGeomRef.current.plotInnerH * SVG_SCALE) / yZoomRef.current;
+          pendingYShiftDeltaRef.current += deltaShift;
+          if (freePanRafRef.current === null) {
+            freePanRafRef.current = window.requestAnimationFrame(() => {
+              freePanRafRef.current = null;
+              const acc = pendingYShiftDeltaRef.current;
+              pendingYShiftDeltaRef.current = 0;
+              if (acc !== 0) {
+                setYShift((s) => Math.max(-2.5, Math.min(2.5, s + acc)));
+              }
+            });
+          }
+        }
+      }
+    };
+
+    const ensureTouchMoveAttached = () => {
+      if (!activeTouchMoveAttached) {
+        el.addEventListener('touchmove', handleTouchMove, { passive: false });
+        activeTouchMoveAttached = true;
+      }
+    };
+
+    const detachTouchMoveIfIdle = () => {
+      if (activeTouchMoveAttached && !freePanRef.current) {
+        el.removeEventListener('touchmove', handleTouchMove);
+        activeTouchMoveAttached = false;
+      }
+    };
+
+    if (freePanMode) {
+      ensureTouchMoveAttached();
+    }
+
     const handleTouchStart = (e: TouchEvent) => {
       expectedAutoScrollRef.current = null;
       if (e.touches.length === 2) {
-        if (e.cancelable) e.preventDefault();
         const t0 = e.touches[0];
         const t1 = e.touches[1];
         const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
@@ -1400,51 +1551,20 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         };
         touchPanRef.current = null;
         userPannedChartRef.current = true;
+        ensureTouchMoveAttached();
       } else if (e.touches.length === 1 && freePanRef.current) {
         touchPanRef.current = {
           lastX: e.touches[0].clientX,
           lastY: e.touches[0].clientY,
         };
-      }
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && pinchStateRef.current) {
-        if (e.cancelable) e.preventDefault();
-        const t0 = e.touches[0];
-        const t1 = e.touches[1];
-        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-        const rect = el.getBoundingClientRect();
-        const midOffsetPx = (t0.clientX + t1.clientX) / 2 - rect.left;
-        const nextZoom = Math.max(
-          0.25,
-          Math.min(3.5, Number((pinchStateRef.current.startZoom * (dist / pinchStateRef.current.startDist)).toFixed(4)))
-        );
-        pendingZoomAnchorRef.current = {
-          barFloat: pinchStateRef.current.anchorBarFloat,
-          anchorOffsetPx: midOffsetPx,
-        };
-        setXZoom(nextZoom);
-      } else if (e.touches.length === 1 && freePanRef.current && touchPanRef.current) {
-        if (e.cancelable) e.preventDefault();
-        const tx = e.touches[0].clientX;
-        const ty = e.touches[0].clientY;
-        const dx = tx - touchPanRef.current.lastX;
-        const dy = ty - touchPanRef.current.lastY;
-        touchPanRef.current = { lastX: tx, lastY: ty };
-        userPannedChartRef.current = true;
-        el.scrollLeft -= dx;
-        syncVisibleViewportWindow(el, false);
-        if (dy !== 0) {
-          const deltaShift = dy / (svgGeomRef.current.plotInnerH * SVG_SCALE) / yZoomRef.current;
-          setYShift((s) => Math.max(-2.5, Math.min(2.5, s + deltaShift)));
-        }
+        ensureTouchMoveAttached();
       }
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
       if (e.touches.length < 2) {
         pinchStateRef.current = null;
+        detachTouchMoveIfIdle();
       }
       if (e.touches.length === 0) {
         touchPanRef.current = null;
@@ -1465,20 +1585,21 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       applyHorizontalZoom(xZoomRef.current * factor, cursorOffsetPx);
     };
 
-    el.addEventListener('touchstart', handleTouchStart, { passive: false });
-    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
     el.addEventListener('touchend', handleTouchEnd, { passive: true });
     el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
     el.addEventListener('wheel', handleWheel, { passive: false });
 
     return () => {
       el.removeEventListener('touchstart', handleTouchStart);
-      el.removeEventListener('touchmove', handleTouchMove);
+      if (activeTouchMoveAttached) {
+        el.removeEventListener('touchmove', handleTouchMove);
+      }
       el.removeEventListener('touchend', handleTouchEnd);
       el.removeEventListener('touchcancel', handleTouchEnd);
       el.removeEventListener('wheel', handleWheel);
     };
-  }, [applyHorizontalZoom, syncVisibleViewportWindow]);
+  }, [applyHorizontalZoom, freePanMode, syncVisibleViewportWindow]);
 
   useEffect(() => {
     userPannedChartRef.current = false;
@@ -1567,6 +1688,59 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     });
     return pts.join(' ');
   }, [visibleBars, plotLeft, slotW, stochTopY, stochH]);
+
+  const candlePaths = useMemo(() => {
+    const bullWicks: string[] = [];
+    const bearWicks: string[] = [];
+    const bullBodies: string[] = [];
+    const bearBodies: string[] = [];
+    const span = chartMetrics.priceTop - chartMetrics.priceBottom || 1;
+    const scaleY = (priceH - 24) / span;
+    const cwStr = candleW.toFixed(1);
+    const halfCw = candleW / 2;
+
+    for (let idx = 0; idx < visibleBars.length; idx++) {
+      const bar = visibleBars[idx];
+      const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
+      const xStr = xCenter.toFixed(1);
+      const bxStr = (xCenter - halfCw).toFixed(1);
+      const yHigh = priceTopY + 12 + (chartMetrics.priceTop - bar.high) * scaleY;
+      const yLow = priceTopY + 12 + (chartMetrics.priceTop - bar.low) * scaleY;
+      const yOpen = priceTopY + 12 + (chartMetrics.priceTop - bar.open) * scaleY;
+      const yClose = priceTopY + 12 + (chartMetrics.priceTop - bar.close) * scaleY;
+      const bodyTop = Math.min(yOpen, yClose);
+      const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
+      const wickCmd = `M${xStr},${yHigh.toFixed(1)}V${yLow.toFixed(1)}`;
+      const bodyCmd = `M${bxStr},${bodyTop.toFixed(1)}h${cwStr}v${bodyH.toFixed(1)}h-${cwStr}Z`;
+      if (bar.close >= bar.open) {
+        bullWicks.push(wickCmd);
+        bullBodies.push(bodyCmd);
+      } else {
+        bearWicks.push(wickCmd);
+        bearBodies.push(bodyCmd);
+      }
+    }
+    return {
+      bullWicksD: bullWicks.join(''),
+      bearWicksD: bearWicks.join(''),
+      bullBodiesD: bullBodies.join(''),
+      bearBodiesD: bearBodies.join(''),
+    };
+  }, [visibleBars, plotLeft, slotW, candleW, priceTopY, priceH, chartMetrics]);
+
+  const xTicks = useMemo(() => {
+    const tickStep = xZoom < 0.65 ? 32 : xZoom > 1.5 ? 12 : 20;
+    const ticks: Array<{ key: string; xCenter: number; label: string }> = [];
+    for (let idx = 4; idx < visibleBars.length; idx += tickStep) {
+      const bar = visibleBars[idx];
+      ticks.push({
+        key: `m1-x-${bar.timestampIso}-${idx}`,
+        xCenter: plotLeft + 6 + idx * slotW + slotW / 2,
+        label: formatM1AxisDate(bar.timestampIso),
+      });
+    }
+    return ticks;
+  }, [visibleBars, xZoom, plotLeft, slotW]);
 
   const latestCloseY = latestFormingBar ? priceToY(latestFormingBar.close) : priceH / 2;
   const priceTickRatios = [0.08, 0.29, 0.5, 0.71, 0.92];
@@ -2134,7 +2308,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               <button
                 type="button"
                 onClick={handleJumpToLatest}
-                className="absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900/90 px-2.5 py-1 text-[11px] font-semibold text-neutral-200 shadow-sm backdrop-blur-xs hover:bg-neutral-800"
+                className="absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900/95 px-2.5 py-1 text-[11px] font-semibold text-neutral-200 shadow-sm hover:bg-neutral-800"
               >
                 ล่าสุด →
               </button>
@@ -2184,15 +2358,27 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 expectedAutoScrollRef.current = null;
                 userPannedChartRef.current = true;
               }}
-              className={`relative w-full overflow-x-auto overscroll-x-contain cursor-grab active:cursor-grabbing ${
-                freePanMode ? 'touch-none' : 'touch-auto'
+              className={`relative w-full overflow-x-auto overscroll-x-contain will-change-scroll cursor-grab active:cursor-grabbing ${
+                freePanMode ? 'touch-none' : 'touch-pan-x touch-pan-y'
               }`}
             >
               <svg
                 width={renderedSvgW}
                 height={cssTotalH}
                 viewBox={`0 0 ${svgW} ${totalH}`}
-                className="block max-w-none shrink-0 select-none"
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width <= 0) return;
+                  const svgX = ((e.clientX - rect.left) / rect.width) * svgW;
+                  const idx = Math.floor((svgX - (plotLeft + 6)) / slotW);
+                  if (idx >= 0 && idx < visibleBars.length) {
+                    setHoveredIdx((prev) => (prev === idx ? prev : idx));
+                  } else {
+                    setHoveredIdx((prev) => (prev === null ? prev : null));
+                  }
+                }}
+                onMouseLeave={() => setHoveredIdx(null)}
+                className="block max-w-none shrink-0 select-none transform-gpu"
                 role="img"
                 aria-label={`กราฟแท่งเทียน ${symbol} M1 พร้อม Williams' Percent Range (70)`}
               >
@@ -2203,77 +2389,63 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 </defs>
                 <rect x={0} y={0} width={svgW} height={totalH} fill="#05080f" />
 
-                {/* Candlesticks + Current Price Line Clipped to Price Pane */}
+                {/* Batched Candlesticks (4 SVG paths total) + Current Price Line Clipped to Price Pane */}
                 <g clipPath={`url(#${priceClipId})`}>
-                  {visibleBars.map((bar, idx) => {
-                    const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
-                    const isBull = bar.close >= bar.open;
-                    const bodyColor = isBull ? '#1e88e5' : '#e5e7eb';
-                    const wickColor = isBull ? '#38bdf8' : '#e5e7eb';
-                    const yHigh = priceToY(bar.high);
-                    const yLow = priceToY(bar.low);
-                    const yOpen = priceToY(bar.open);
-                    const yClose = priceToY(bar.close);
-                    const bodyTop = Math.min(yOpen, yClose);
-                    const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
-                    const isHovered = hoveredIdx === idx;
+                  {candlePaths.bullWicksD && (
+                    <path
+                      d={candlePaths.bullWicksD}
+                      fill="none"
+                      stroke="#38bdf8"
+                      strokeWidth="1"
+                      shapeRendering="optimizeSpeed"
+                    />
+                  )}
+                  {candlePaths.bearWicksD && (
+                    <path
+                      d={candlePaths.bearWicksD}
+                      fill="none"
+                      stroke="#e5e7eb"
+                      strokeWidth="1"
+                      shapeRendering="optimizeSpeed"
+                    />
+                  )}
+                  {candlePaths.bullBodiesD && (
+                    <path
+                      d={candlePaths.bullBodiesD}
+                      fill="#1e88e5"
+                      shapeRendering="optimizeSpeed"
+                    />
+                  )}
+                  {candlePaths.bearBodiesD && (
+                    <path
+                      d={candlePaths.bearBodiesD}
+                      fill="#e5e7eb"
+                      shapeRendering="optimizeSpeed"
+                    />
+                  )}
 
-                    return (
-                      <g
-                        key={`candle-${bar.timestampIso}-${idx}`}
-                        onMouseEnter={() => setHoveredIdx(idx)}
-                        onMouseLeave={() => setHoveredIdx(null)}
-                        className="cursor-crosshair"
-                      >
-                        <rect
-                          x={xCenter - slotW / 2}
-                          y={priceTopY}
-                          width={slotW}
-                          height={priceH}
-                          fill="transparent"
-                        />
-
-                        {isHovered && (
-                          <g>
-                            <line
-                              x1={xCenter}
-                              y1={priceTopY}
-                              x2={xCenter}
-                              y2={priceTopY + priceH}
-                              stroke="#525252"
-                              strokeWidth="1"
-                              strokeDasharray="3 3"
-                            />
-                            <line
-                              x1={plotLeft}
-                              y1={yClose}
-                              x2={plotRight}
-                              y2={yClose}
-                              stroke="#525252"
-                              strokeWidth="1"
-                              strokeDasharray="3 3"
-                            />
-                          </g>
-                        )}
-
-                        <line
-                          x1={xCenter}
-                          y1={yHigh}
-                          x2={xCenter}
-                          y2={yLow}
-                          stroke={wickColor}
-                          strokeWidth="1"
-                        />
-                        <rect
-                          x={xCenter - candleW / 2}
-                          y={bodyTop}
-                          width={candleW}
-                          height={bodyH}
-                          fill={bodyColor}
-                        />
-                      </g>
-                    );
-                  })}
+                  {hoveredIdx !== null && visibleBars[hoveredIdx] && (
+                    <g>
+                      <line
+                        x1={plotLeft + 6 + hoveredIdx * slotW + slotW / 2}
+                        y1={priceTopY}
+                        x2={plotLeft + 6 + hoveredIdx * slotW + slotW / 2}
+                        y2={priceTopY + priceH}
+                        stroke="#525252"
+                        strokeWidth="1"
+                        strokeDasharray="3 3"
+                      />
+                      <line
+                        x1={plotLeft}
+                        y1={priceToY(visibleBars[hoveredIdx].close)}
+                        x2={plotRight}
+                        y2={priceToY(visibleBars[hoveredIdx].close)}
+                        stroke="#525252"
+                        strokeWidth="1"
+                        strokeDasharray="3 3"
+                      />
+                    </g>
+                  )}
 
                   {/* Current Running Price Line (Single Clean Gray Line, No Spread) */}
                   {latestFormingBar && (
@@ -2394,51 +2566,40 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   );
                 })}
 
-                {/* Hover vertical line inside Stoch pane + X-axis ticks */}
-                {visibleBars.map((bar, idx) => {
-                  const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
-                  const isHovered = hoveredIdx === idx;
-                  const tickStep = xZoom < 0.65 ? 32 : xZoom > 1.5 ? 12 : 20;
-                  const showXTick = idx >= 4 && (idx - 4) % tickStep === 0;
-                  if (!isHovered && !showXTick) return null;
-                  return (
-                    <g key={`m1-x-${bar.timestampIso}-${idx}`}>
-                      {isHovered && (
-                        <line
-                          x1={xCenter}
-                          y1={stochTopY}
-                          x2={xCenter}
-                          y2={xAxisY}
-                          stroke="#525252"
-                          strokeWidth="1"
-                          strokeDasharray="3 3"
-                        />
-                      )}
-                      {showXTick && (
-                        <g>
-                          <line
-                            x1={xCenter}
-                            y1={xAxisY}
-                            x2={xCenter}
-                            y2={xAxisY + 4}
-                            stroke="#525252"
-                            strokeWidth="1"
-                          />
-                          <text
-                            x={xCenter}
-                            y={xAxisY + 18}
-                            textAnchor="middle"
-                            fontSize="11.5"
-                            fill="#9ca3af"
-                            className="font-sans tabular-nums"
-                          >
-                            {formatM1AxisDate(bar.timestampIso)}
-                          </text>
-                        </g>
-                      )}
-                    </g>
-                  );
-                })}
+                {/* Hover vertical line inside WPR pane + Precomputed X-axis ticks */}
+                {hoveredIdx !== null && visibleBars[hoveredIdx] && (
+                  <line
+                    x1={plotLeft + 6 + hoveredIdx * slotW + slotW / 2}
+                    y1={stochTopY}
+                    x2={plotLeft + 6 + hoveredIdx * slotW + slotW / 2}
+                    y2={xAxisY}
+                    stroke="#525252"
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                  />
+                )}
+                {xTicks.map((t) => (
+                  <g key={t.key}>
+                    <line
+                      x1={t.xCenter}
+                      y1={xAxisY}
+                      x2={t.xCenter}
+                      y2={xAxisY + 4}
+                      stroke="#525252"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={t.xCenter}
+                      y={xAxisY + 18}
+                      textAnchor="middle"
+                      fontSize="11.5"
+                      fill="#9ca3af"
+                      className="font-sans tabular-nums"
+                    >
+                      {t.label}
+                    </text>
+                  </g>
+                ))}
 
                 {/* Bottom X-axis line */}
                 <line
@@ -2471,7 +2632,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   0.35,
                   Math.min(4.0, Number((startZoom * Math.exp(-dy / 160)).toFixed(3)))
                 );
-                setYZoom(nextZoom);
+                pendingYZoomRef.current = nextZoom;
+                if (yZoomRafRef.current === null) {
+                  yZoomRafRef.current = window.requestAnimationFrame(() => {
+                    yZoomRafRef.current = null;
+                    if (pendingYZoomRef.current !== null) {
+                      setYZoom(pendingYZoomRef.current);
+                    }
+                  });
+                }
               };
               const handleUp = () => {
                 window.removeEventListener('pointermove', handleMove);
@@ -2584,19 +2753,21 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 >
                   {latestFormingBar.close.toFixed(spec.digits)}
                 </text>
-                <text
-                  x={5}
-                  y={27}
-                  fontSize="11.5"
-                  fill="#e5e7eb"
-                  className="font-mono tabular-nums"
-                >
-                  {feedMode === 'live'
-                    ? barCountdown
-                    : isPlaying
-                    ? `00:${String(Math.max(1, 4 - simTickStep) * 3).padStart(2, '0')}`
-                    : 'SIM'}
-                </text>
+                {feedMode === 'live' ? (
+                  <LiveM1CountdownText />
+                ) : (
+                  <text
+                    x={5}
+                    y={27}
+                    fontSize="11.5"
+                    fill="#e5e7eb"
+                    className="font-mono tabular-nums"
+                  >
+                    {isPlaying
+                      ? `00:${String(Math.max(1, 4 - simTickStep) * 3).padStart(2, '0')}`
+                      : 'SIM'}
+                  </text>
+                )}
               </g>
             )}
 
