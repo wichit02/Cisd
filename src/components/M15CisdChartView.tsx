@@ -2456,29 +2456,29 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
 
           <div className="rounded-xl bg-[#0d1629] dark:bg-[#080d1a] dark:border dark:border-slate-800 px-3.5 py-3 text-xs leading-relaxed text-slate-200">
             {serverM15Standalone ? (
-              'เปิดแจ้งเตือน M15 CISD ทันทีเมื่อจบแท่ง + ส่งต่อให้ M1 Stoch ท่า T01'
+              'เปิดแจ้งเตือน M15 CISD ทันทีเมื่อจบแท่ง + ส่งต่อให้ M1 WPR(70) ท่า T01'
             ) : t01Bias === 'BUY' ? (
               t01WaitingReset ? (
-                `Step 1 M15 CISD ขาขึ้น พร้อมแล้ว · แจ้งเตือน M1 < 20 รอบ ${t01RoundCount} แล้ว (รอ M1 > 80 รีเซ็ตรอบ ${
+                `Step 1 M15 CISD ขาขึ้น พร้อมแล้ว · แจ้งเตือน M1 < -80 รอบ ${t01RoundCount} แล้ว (รอ M1 > -20 รีเซ็ตรอบ ${
                   t01RoundCount + 1
                 })`
               ) : (
-                `Step 1 M15 CISD ขาขึ้น พร้อมแล้ว → กำลังรอ M1 Stoch(15,3,3) ปิด < 20 ที่แท็บ M1${
+                `Step 1 M15 CISD ขาขึ้น พร้อมแล้ว → กำลังรอ M1 WPR(70) ปิด < -80 ที่แท็บ M1${
                   t01RoundCount > 0 ? ` (รอบ ${t01RoundCount + 1})` : ''
                 }`
               )
             ) : t01Bias === 'SELL' ? (
               t01WaitingReset ? (
-                `Step 1 M15 CISD ขาลง พร้อมแล้ว · แจ้งเตือน M1 > 80 รอบ ${t01RoundCount} แล้ว (รอ M1 < 20 รีเซ็ตรอบ ${
+                `Step 1 M15 CISD ขาลง พร้อมแล้ว · แจ้งเตือน M1 > -20 รอบ ${t01RoundCount} แล้ว (รอ M1 < -80 รีเซ็ตรอบ ${
                   t01RoundCount + 1
                 })`
               ) : (
-                `Step 1 M15 CISD ขาลง พร้อมแล้ว → กำลังรอ M1 Stoch(15,3,3) ปิด > 80 ที่แท็บ M1${
+                `Step 1 M15 CISD ขาลง พร้อมแล้ว → กำลังรอ M1 WPR(70) ปิด > -20 ที่แท็บ M1${
                   t01RoundCount > 0 ? ` (รอบ ${t01RoundCount + 1})` : ''
                 }`
               )
             ) : (
-              'โหมด ท่า T01: M15 CISD ทำหน้าที่ Step 1 (ยังไม่เตือนเดี่ยว — จะแจ้งเตือนเมื่อ M1 Stoch เข้าโซน 20/80 ตามฝั่ง M15)'
+              'โหมด ท่า T01: M15 CISD ทำหน้าที่ Step 1 (ยังไม่เตือนเดี่ยว — จะแจ้งเตือนเมื่อ M1 WPR(70) เข้าโซน -80/-20 ตามฝั่ง M15)'
             )}
           </div>
 

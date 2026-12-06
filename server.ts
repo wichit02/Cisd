@@ -3737,7 +3737,7 @@ async function runBackgroundMonitorCycle() {
   const waitingForColdStream = activeSymbols.some(
     (s) =>
       !isXmBridgeActive(s) &&
-      (cfdStreamBySymbol[s].barsM15.size < 20 || cfdStreamBySymbol[s].barsM1.size < 25)
+      (cfdStreamBySymbol[s].barsM15.size < 20 || cfdStreamBySymbol[s].barsM1.size < 70)
   );
   if (waitingForColdStream && Date.now() - monitorRuntime.serverBootMs < 10000) {
     return;
