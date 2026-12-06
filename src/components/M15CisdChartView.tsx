@@ -5,6 +5,8 @@ import {
   Pause,
   SkipForward,
   RotateCcw,
+  ArrowUp,
+  ArrowDown,
   ArrowUpRight,
   ArrowDownRight,
   ArrowUpDown,
@@ -694,7 +696,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 pClosed?.timestampIso === nClosed?.timestampIso &&
                 prev.segments.length === data.segments.length &&
                 prev.latestBearCisdLevel === data.latestBearCisdLevel &&
-                prev.latestBullCisdLevel === data.latestBullCisdLevel
+                prev.latestBullCisdLevel === data.latestBullCisdLevel &&
+                prev.currentTrend === (data.currentTrend ?? null)
               ) {
                 return prev;
               }
@@ -1199,6 +1202,12 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       : visibleBars[visibleBars.length - 1];
 
   const latestClosedBar = visibleBars[visibleBars.length - 1];
+
+  const displayTrend: 'BUY' | 'SELL' | null =
+    seriesState.currentTrend ??
+    seriesState.lastSignalInfo?.signal ??
+    visibleSegments[visibleSegments.length - 1]?.triggeredDirection ??
+    null;
 
   const detectedInVisible = visibleBars.filter((b, idx) => {
     if (idx === visibleBars.length - 1) return false;
@@ -1990,74 +1999,102 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
             : 'flex flex-col rounded-xl border border-neutral-800 bg-black p-3 sm:p-4 text-neutral-200 shadow-sm'
         }
       >
-          {/* Top Readout Strip */}
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-900 px-1 pb-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-semibold text-[#1e90ff]">
-                {spec.brokerLabel} · {activeTimeframe} · CISD
-              </span>
+          {/* Top Readout Strip with Top-Right Timeframe & Trend Badge */}
+          <div className="mb-2 flex items-start justify-between gap-2.5 border-b border-neutral-900 px-1 pb-2.5 text-xs">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-[#1e90ff]">
+                  {spec.brokerLabel} · {activeTimeframe} · CISD
+                </span>
+              </div>
               {feedMode === 'live' && (
-                <span className="inline-flex items-center gap-1.5 text-neutral-300">
+                <div className="flex items-center gap-1.5 text-neutral-300">
                   <span
-                    className={`h-2 w-2 rounded-full ${
+                    className={`h-2 w-2 shrink-0 rounded-full ${
                       marketState === 'MARKET CLOSED'
                         ? 'bg-neutral-500'
                         : 'bg-emerald-400 animate-pulse'
                     }`}
                   />
-                  {marketState === 'MARKET CLOSED'
-                    ? 'ตลาดปิด (ล่าสุด)'
-                    : feedProvider === 'xm_bridge'
-                    ? `XM MT5 Live Bridge · สด 2 วิ${lastTickTime ? ` · ${lastTickTime}` : ''}`
-                    : feedProvider === 'cfd_ws'
-                    ? `MT5 Forex CFD (${spec.label}${brokerSymbolLabel ? ` · ${brokerSymbolLabel}` : ''}) · สด 2 วิ${
-                        lastTickTime ? ` · ${lastTickTime}` : ''
-                      }`
-                    : `MT5 เรียลไทม์ (2s)${lastTickTime ? ` · ${lastTickTime}` : ''}`}
-                </span>
+                  <span className="truncate">
+                    {marketState === 'MARKET CLOSED'
+                      ? 'ตลาดปิด (ล่าสุด)'
+                      : feedProvider === 'xm_bridge'
+                      ? `XM MT5 Live Bridge · สด 2 วิ${lastTickTime ? ` · ${lastTickTime}` : ''}`
+                      : feedProvider === 'cfd_ws'
+                      ? `MT5 Forex CFD (${spec.label}${brokerSymbolLabel ? ` · ${brokerSymbolLabel}` : ''}) · สด 2 วิ${
+                          lastTickTime ? ` · ${lastTickTime}` : ''
+                        }`
+                      : `MT5 เรียลไทม์ (2s)${lastTickTime ? ` · ${lastTickTime}` : ''}`}
+                  </span>
+                </div>
               )}
               {feedMode === 'sim' && (
-                <span className="inline-flex items-center gap-1.5 text-neutral-300">
+                <div className="flex items-center gap-1.5 text-neutral-300">
                   <span
-                    className={`h-2 w-2 rounded-full ${
+                    className={`h-2 w-2 shrink-0 rounded-full ${
                       isPlaying ? 'bg-amber-400 animate-pulse' : 'bg-neutral-500'
                     }`}
                   />
-                  {isPlaying
-                    ? `จำลองกำลังวิ่ง (${Math.max(1, simTickStep)}/4 รอปิดแท่ง)`
-                    : 'โหมดจำลอง'}
-                </span>
+                  <span>
+                    {isPlaying
+                      ? `จำลองกำลังวิ่ง (${Math.max(1, simTickStep)}/4 รอปิดแท่ง)`
+                      : 'โหมดจำลอง'}
+                  </span>
+                </div>
               )}
+              <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px] tabular-nums">
+                <span className="text-neutral-400">{activeBar.timeLabel}</span>
+                <span className="hidden sm:inline text-neutral-400">
+                  O {activeBar.open.toFixed(spec.digits)} · H {activeBar.high.toFixed(spec.digits)} · L {activeBar.low.toFixed(spec.digits)}
+                </span>
+                <span
+                  className={`font-medium transition-colors ${
+                    tickFlash === 'up'
+                      ? 'text-sky-400'
+                      : tickFlash === 'down'
+                      ? 'text-rose-400'
+                      : 'text-[#1e90ff]'
+                  }`}
+                >
+                  C {activeBar.close.toFixed(spec.digits)}
+                </span>
+                {intrabarTestingDir && hoveredIdx === null && (
+                  <span className="font-semibold text-amber-300">
+                    ทะลุ CISD รอปิดแท่ง...
+                  </span>
+                )}
+                {activeBar.closedBelowCisd && (
+                  <span className="font-semibold text-[#ff7e1a]">
+                    ปิดต่ำกว่า CISD
+                  </span>
+                )}
+                {activeBar.closedAboveCisd && (
+                  <span className="font-semibold text-[#22e53b]">
+                    ปิดเหนือ CISD
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
-              <span className="text-neutral-400">{activeBar.timeLabel}</span>
-              <span className="hidden sm:inline text-neutral-400">
-                O {activeBar.open.toFixed(spec.digits)} · H {activeBar.high.toFixed(spec.digits)} · L {activeBar.low.toFixed(spec.digits)}
+
+            {/* Top-Right Timeframe + Trend Badge matching screenshot */}
+            <div className="flex shrink-0 items-center gap-2 pt-0.5">
+              <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-[#facc15]">
+                {activeTimeframe}
               </span>
-              <span
-                className={`font-medium transition-colors ${
-                  tickFlash === 'up'
-                    ? 'text-sky-400'
-                    : tickFlash === 'down'
-                    ? 'text-rose-400'
-                    : 'text-neutral-100'
-                }`}
-              >
-                C {activeBar.close.toFixed(spec.digits)}
-              </span>
-              {intrabarTestingDir && hoveredIdx === null && (
-                <span className="font-semibold text-amber-300">
-                  ทะลุ CISD รอปิดแท่ง...
+              {displayTrend === 'BUY' ? (
+                <span className="inline-flex items-center gap-1 rounded-xl bg-[#15e83a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#051b0a] shadow-xs">
+                  <ArrowUp className="h-4 w-4 stroke-[2.75]" />
+                  <span>ขาขึ้น</span>
                 </span>
-              )}
-              {activeBar.closedBelowCisd && (
-                <span className="font-semibold text-yellow-400">
-                  ปิดต่ำกว่า CISD
+              ) : displayTrend === 'SELL' ? (
+                <span className="inline-flex items-center gap-1 rounded-xl bg-[#ff7e1a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#1a0b00] shadow-xs">
+                  <ArrowDown className="h-4 w-4 stroke-[2.75]" />
+                  <span>ขาลง</span>
                 </span>
-              )}
-              {activeBar.closedAboveCisd && (
-                <span className="font-semibold text-emerald-400">
-                  ปิดเหนือ CISD
+              ) : (
+                <span className="inline-flex items-center rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-bold leading-none text-neutral-300">
+                  รอแนว
                 </span>
               )}
             </div>
@@ -2248,7 +2285,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                     const x1 = xOriginCenter - candleW * 0.4;
                     const x2 = xTriggerCenter + candleW * 0.4;
                     const lineColor =
-                      seg.triggeredDirection === 'SELL' ? '#facc15' : '#22e53b';
+                      seg.triggeredDirection === 'SELL' ? '#ff7e1a' : '#22e53b';
                     const isLatest = segIdx === visibleSegments.length - 1;
 
                     return (
@@ -2273,10 +2310,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                     const xEndCenter = plotLeft + 6 + watch.visEnd * slotW + slotW / 2;
                     const x1 = xOriginCenter - candleW * 0.4;
                     const x2 = Math.min(plotRight - 4, xEndCenter + slotW * 3.5);
-                    const lineColor = watch.direction === 'SELL' ? '#facc15' : '#22e53b';
-                    const labelText = `${watch.direction === 'SELL' ? 'CISD ลง' : 'CISD ขึ้น'} ${watch.level.toFixed(
-                      spec.digits
-                    )}`;
+                    const lineColor = watch.direction === 'SELL' ? '#ff7e1a' : '#22e53b';
+                    const labelText = watch.direction === 'SELL' ? 'รอ CISD ลง' : 'รอ CISD ขึ้น';
 
                     return (
                       <g key={watch.id}>
@@ -2288,15 +2323,15 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                           stroke={lineColor}
                           strokeWidth={watch.isTesting ? '2.4' : '1.6'}
                           strokeDasharray="5 4"
-                          opacity={watch.isTesting ? 1 : 0.85}
+                          opacity={watch.isTesting ? 1 : 0.88}
                         />
                         <text
-                          x={x2 + 4}
+                          x={x2 + 5}
                           y={yLvl + 3.5}
-                          fontSize="10.5"
+                          fontSize="11"
                           fontWeight="600"
                           fill={lineColor}
-                          className="font-mono tabular-nums"
+                          className="font-sans"
                         >
                           {labelText}
                         </text>
