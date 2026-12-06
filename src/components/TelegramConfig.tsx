@@ -164,7 +164,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
         text:
           data.newEventsCount > 0
             ? `ตรวจพบสัญญาณใหม่ ${data.newEventsCount} รายการ และส่งเข้า Telegram แล้ว`
-            : 'สแกนกราฟ M15 CISD และ M1 Stoch ล่าสุดแล้ว ระบบกำลังเฝ้ารอปิดแท่งเข้าเงื่อนไขใหม่',
+            : 'สแกนกราฟ M15 CISD และ M1 WPR(70) ล่าสุดแล้ว ระบบกำลังเฝ้ารอปิดแท่งเข้าเงื่อนไขใหม่',
       });
     } catch (err: any) {
       setStatusMessage({
@@ -321,7 +321,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       setStatusMessage({
         type: data.telegramConfigured ? 'ok' : 'warn',
         text: data.telegramConfigured
-          ? 'บันทึกเรียบร้อย เซิร์ฟเวอร์เริ่มส่งสัญญาณ CISD (M15) และ Stoch (M1) เข้าแชท Telegram อัตโนมัติแล้ว'
+          ? 'บันทึกเรียบร้อย เซิร์ฟเวอร์เริ่มส่งสัญญาณ CISD (M15) และ WPR(70) (M1) เข้าแชท Telegram อัตโนมัติแล้ว'
           : 'บันทึกแล้ว กรุณาตรวจสอบ Chat ID ตัวเลข (กด "ดึง Chat ID อัตโนมัติ" หากยังไม่ทราบเลข)',
       });
       await loadStatus();
@@ -392,7 +392,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       applyMql5SyncIfChecked(botToken, trimmedChatId);
       setStatusMessage({
         type: 'ok',
-        text: 'ส่งข้อความทดสอบเข้า Telegram สำเร็จ พร้อมรับสัญญาณ CISD (M15) และ Stoch (M1) อัตโนมัติแล้ว',
+        text: 'ส่งข้อความทดสอบเข้า Telegram สำเร็จ พร้อมรับสัญญาณ CISD (M15) และ WPR(70) (M1) อัตโนมัติแล้ว',
       });
       await loadStatus();
     } catch (err: any) {
@@ -457,7 +457,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
               ตั้งค่าการเชื่อมต่อ Telegram Bot
             </h2>
             <p className="mt-1 text-[13px] text-slate-600 dark:text-slate-400">
-              แจ้งเตือน ท่า T01 (Step 1 M15 CISD → Step 2 M1 Stoch ปิด &lt; 20 / &gt; 80 พร้อมรีเซ็ตรอบ 2) เข้าแชท Telegram อัตโนมัติ
+              แจ้งเตือน ท่า T01 (Step 1 M15 CISD → Step 2 M1 WPR(70) ปิด &lt; -80 / &gt; -20 พร้อมรีเซ็ตรอบ 2) เข้าแชท Telegram อัตโนมัติ
             </p>
           </div>
           <span
@@ -647,7 +647,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
         <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
           <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2 dark:border-slate-800 dark:bg-slate-900/70">
             <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              ระบบสัญญาณที่เปิดรับการแจ้งเตือน (CISD M15 &amp; Stoch M1)
+              ระบบสัญญาณที่เปิดรับการแจ้งเตือน (CISD M15 &amp; WPR(70) M1)
             </span>
             <div className="flex flex-wrap gap-2">
               {(['M15'] as const).map((tf) => {
@@ -698,7 +698,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                     : 'border border-slate-200 bg-white text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                Stoch(15,3,3) M1 (ท่า T01)
+                WPR(70) M1 (ท่า T01)
               </button>
             </div>
 
@@ -718,7 +718,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                 className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-600 dark:border-slate-600 dark:bg-slate-900"
               />
               <span>
-                แจ้งเตือนตอน M15 CISD จบแท่งด้วย (เปิดใช้งาน — แจ้งเตือนทั้งจังหวะ M15 CISD จบแท่ง และเมื่อ M1 Stoch เข้าโซน 20/80 ตามท่า T01)
+                แจ้งเตือนตอน M15 CISD จบแท่งด้วย (เปิดใช้งาน — แจ้งเตือนทั้งจังหวะ M15 CISD จบแท่ง และเมื่อ M1 WPR(70) เข้าโซน -80/-20 ตามท่า T01)
               </span>
             </label>
 
@@ -913,7 +913,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                       <span className="font-medium text-slate-900 dark:text-slate-100">{ev.symbol}</span>
                       <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
                         {ev.strategy === 'STOCH'
-                          ? `M15 CISD + M1 ${ev.signal === 'BUY' ? '<20' : '>80'}`
+                          ? `M15 CISD + M1 ${ev.signal === 'BUY' ? '<-80' : '>-20'}`
                           : `${ev.strategy || 'CISD'} ${ev.timeframe || 'M15'}`}
                       </span>
                       <span className="font-mono text-xs text-slate-600 tabular-nums dark:text-slate-300">

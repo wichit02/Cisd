@@ -60,14 +60,14 @@ const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
 ];
 
 const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
-  t01: 'หน้าจอรวม 2 กราฟ: ด้านบน M15 CISD · ด้านล่าง M1 + Stoch(15,3,3)',
+  t01: 'หน้าจอรวม 2 กราฟ: ด้านบน M15 CISD · ด้านล่าง M1 + WPR(70)',
   h4: 'กราฟ US100 Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)',
   m15: 'ตรวจสอบแท่งเทียนระบบ CISD Timeframe M15 พร้อมขีดเส้นและแจ้งเตือนทันที',
-  m1: 'กราฟ US100 Timeframe M1 พร้อม Stoch(15,3,3) แจ้งเตือนปิด > 80 / < 20 ครั้งเดียวต่อฝั่ง',
+  m1: 'กราฟ US100 Timeframe M1 พร้อม Williams\' Percent Range (70) แจ้งเตือนปิด > -20 / < -80 ครั้งเดียวต่อฝั่ง',
   mtf: 'สรุปสถานะล่าสุดของ CISD H4 และ M15 ดูง่าย สบายตา',
   mql5: 'ปรับแต่งเงื่อนไขและดาวน์โหลดโค้ด MQL5 พร้อมใช้งานใน MetaTrader 5',
   android: 'คู่มือตั้งค่า MetaTrader 5 บน Android และดาวน์โหลดไฟล์เสียงแจ้งเตือนความยาว 10 วินาที',
-  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ CISD (M15) และ Stoch (M1) อัตโนมัติ',
+  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ CISD (M15) และ WPR(70) (M1) อัตโนมัติ',
   sheets: 'เชื่อมต่อบัญชี Google เพื่อบันทึกประวัติสัญญาณลง Google Sheets',
   deploy: 'ซิงค์โค้ดขึ้น GitHub และดาวน์โหลดแพ็กเกจสำหรับนำไปรันเฝ้ากราฟ 24 ชั่วโมงบน Server',
 };
@@ -474,11 +474,11 @@ export default function App() {
               <div className="min-w-0 flex-1">
                 <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl text-balance">
                   {activeSection === 't01'
-                    ? `NBG · ${selectedSymbol} (${SYMBOL_SPECS[selectedSymbol].shortLabel}) · M15 CISD + M1 Stoch`
+                    ? `NBG · ${selectedSymbol} (${SYMBOL_SPECS[selectedSymbol].shortLabel}) · M15 CISD + M1 WPR(70)`
                     : activeSection === 'h4'
                     ? `NBG · ${selectedSymbol} กราฟ H4 (CISD ดูอย่างเดียว ไม่แจ้งเตือน)`
                     : activeSection === 'm1'
-                    ? `NBG · ${selectedSymbol} Stoch(15,3,3) M1`
+                    ? `NBG · ${selectedSymbol} WPR(70) M1`
                     : activeSection === 'mtf'
                     ? `NBG · ${selectedSymbol} สรุปสถานะ H4 & M15 CISD`
                     : activeSection === 'telegram'
@@ -489,7 +489,7 @@ export default function App() {
                   {activeSection === 'h4'
                     ? `กราฟ ${selectedSymbol} Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)`
                     : activeSection === 'm1'
-                    ? `กราฟ ${selectedSymbol} Timeframe M1 พร้อม Stoch(15,3,3) แจ้งเตือนปิด > 80 / < 20 ครั้งเดียวต่อฝั่ง`
+                    ? `กราฟ ${selectedSymbol} Timeframe M1 พร้อม Williams' Percent Range (70) แจ้งเตือนปิด > -20 / < -80 ครั้งเดียวต่อฝั่ง`
                     : SECTION_DESCRIPTIONS[activeSection]}
                 </p>
               </div>
@@ -545,7 +545,7 @@ export default function App() {
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
-                      Stoch M1
+                      WPR M1
                     </button>
                     <button
                       type="button"
@@ -805,7 +805,7 @@ export default function App() {
                 />
                 NBG
               </span>
-              <span>US100 · BTCUSD · XAUUSD · CISD M15 · Stoch(15,3,3) M1</span>
+              <span>US100 · BTCUSD · XAUUSD · CISD M15 · WPR(70) M1</span>
             </div>
           </footer>
         )}
