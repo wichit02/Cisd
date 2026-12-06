@@ -1571,7 +1571,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const latestCloseY = latestFormingBar ? priceToY(latestFormingBar.close) : priceH / 2;
   const priceTickRatios = [0.08, 0.29, 0.5, 0.71, 0.92];
   const priceClipId = `m1-price-clip-${isCombinedBottom ? 'bottom' : 'full'}`;
-  const wprGradientId = `m1-wpr-zone-grad-${isCombinedBottom ? 'bottom' : 'full'}`;
 
   const effectiveTelegramConfigured =
     serverTelegramConfigured ?? telegramSyncedReady ?? false;
@@ -2201,21 +2200,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   <clipPath id={priceClipId}>
                     <rect x={0} y={priceTopY} width={plotRight} height={priceH} />
                   </clipPath>
-                  <linearGradient
-                    id={wprGradientId}
-                    gradientUnits="userSpaceOnUse"
-                    x1={0}
-                    y1={wprToY(0)}
-                    x2={0}
-                    y2={wprToY(-100)}
-                  >
-                    <stop offset="0%" stopColor="#ff3355" />
-                    <stop offset="20%" stopColor="#ff3355" />
-                    <stop offset="20%" stopColor="#00d8dc" />
-                    <stop offset="80%" stopColor="#00d8dc" />
-                    <stop offset="80%" stopColor="#00e676" />
-                    <stop offset="100%" stopColor="#00e676" />
-                  </linearGradient>
                 </defs>
                 <rect x={0} y={0} width={svgW} height={totalH} fill="#05080f" />
 
@@ -2315,29 +2299,29 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   strokeWidth="1"
                 />
 
-                {/* WPR(70) Zone Shading (>-20 Overbought Red, <-80 Oversold Green) */}
+                {/* WPR(70) Zone Shading (>-20 Overbought Rose, <-80 Oversold Emerald) */}
                 <rect
                   x={plotLeft}
                   y={wprToY(0)}
                   width={totalPlotW}
                   height={Math.max(0, wprToY(-20) - wprToY(0))}
-                  fill="#ff2442"
-                  fillOpacity={0.19}
+                  fill="#f43f5e"
+                  fillOpacity={0.11}
                 />
                 <rect
                   x={plotLeft}
                   y={wprToY(-80)}
                   width={totalPlotW}
                   height={Math.max(0, wprToY(-100) - wprToY(-80))}
-                  fill="#00e676"
-                  fillOpacity={0.19}
+                  fill="#10b981"
+                  fillOpacity={0.11}
                 />
 
-                {/* WPR Levels: -20 (Vivid Red) & -80 (Vivid Green) Horizontal Dashed Lines */}
+                {/* WPR Levels: -20 (Coral Pink) & -80 (Emerald Green) Horizontal Dashed Lines */}
                 {[-20, -80].map((level) => {
                   const yLvl = wprToY(level);
                   const isUpper = level === -20;
-                  const lvlColor = isUpper ? '#ff4d6d' : '#22e56b';
+                  const lvlColor = isUpper ? '#fb7185' : '#22c55e';
                   return (
                     <line
                       key={`wpr-lvl-${level}`}
@@ -2346,19 +2330,19 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       x2={plotRight}
                       y2={yLvl}
                       stroke={lvlColor}
-                      strokeWidth="1.4"
+                      strokeWidth="1.25"
                       strokeDasharray="4 4"
-                      opacity={0.95}
+                      opacity={0.85}
                     />
                   );
                 })}
 
-                {/* Williams' Percent Range (70) Line: Bright Cyan in middle, Vivid Red >-20, Vivid Green <-80 */}
+                {/* Williams' Percent Range (70) Solid Cyan Line matching MT5 screenshot style */}
                 {wprPoints && (
                   <polyline
                     fill="none"
-                    stroke={`url(#${wprGradientId})`}
-                    strokeWidth="2.5"
+                    stroke="#00d8dc"
+                    strokeWidth="2.4"
                     strokeLinejoin="round"
                     strokeLinecap="round"
                     points={wprPoints}
@@ -2618,14 +2602,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
             {[-20, -80].map((level) => {
               const yLvl = wprToY(level);
-              const lvlColor = level === -20 ? '#ff4d6d' : '#22e56b';
+              const lvlColor = level === -20 ? '#fb7185' : '#22c55e';
               return (
                 <text
                   key={`wpr-axis-${level}`}
                   x={7.5}
                   y={yLvl + 3.5}
                   fontSize="11"
-                  fontWeight={600}
                   fill={lvlColor}
                   className="font-mono tabular-nums"
                 >
