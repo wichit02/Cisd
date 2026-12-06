@@ -10,6 +10,8 @@
 @layer base {
   html {
     color-scheme: light;
+    scroll-behavior: auto;
+    -webkit-tap-highlight-color: transparent;
   }
 
   html.dark {
@@ -21,6 +23,8 @@
     color: #0f172a;
     background-color: #f6f8fb;
     line-height: 1.6;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
   }
 
   html.dark body {
@@ -31,6 +35,10 @@
   h1, h2, h3, h4 {
     font-family: var(--font-display);
   }
+}
+
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
 }
 
 .tabular-nums {

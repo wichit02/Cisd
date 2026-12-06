@@ -110,17 +110,19 @@ interface StochAlertToast {
   mobileDelivered: boolean;
 }
 
+const m1AxisDateFormatter = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+  timeZone: 'Asia/Bangkok',
+});
+
 function formatM1AxisDate(timestampIso: string): string {
   const dt = new Date(timestampIso);
   if (Number.isNaN(dt.getTime())) return '';
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: 'Asia/Bangkok',
-  }).formatToParts(dt);
+  const parts = m1AxisDateFormatter.formatToParts(dt);
   const day = parts.find((p) => p.type === 'day')?.value || '';
   const month = parts.find((p) => p.type === 'month')?.value || '';
   const hour = parts.find((p) => p.type === 'hour')?.value || '';
