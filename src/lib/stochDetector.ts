@@ -172,3 +172,71 @@ export function detectStochOnBars(
     lastSwitchInfo,
   };
 }
+
+/**
+ * Ultra-fast incremental live tick update: updates ONLY the final forming bar's OHLC and WPR(70)
+ * in O(70) without cloning or recomputing all historical bars. Returns the exact same reference
+ * when price did not change the forming bar.
+ */
+export function updateFormingBarWprOnly(
+  prev: StochDetectionResult,
+  price: number,
+  period: number = WPR_DEFAULT_PERIOD,
+  maPeriod: number = 20
+): StochDetectionResult {
+  const n = prev.bars.length;
+  if (n === 0 || !Number.isFinite(price) || price <= 0) return prev;
+  const lastIdx = n - 1;
+  const lastBar = prev.bars[lastIdx];
+  const nextHigh = Math.max(lastBar.high, price);
+  const nextLow = Math.min(lastBar.low, price);
+  if (
+    price === lastBar.close &&
+    nextHigh === lastBar.high &&
+    nextLow === lastBar.low
+  ) {
+    return prev;
+  }
+
+  let nextWpr: number | null = lastBar.stochK;
+  if (n >= period) {
+    let highestHigh = nextHigh;
+    let lowestLow = nextLow;
+    const startIdx = n - period;
+    for (let j = startIdx; j < lastIdx; j++) {
+      const b = prev.bars[j];
+      if (b.high > highestHigh) highestHigh = b.high;
+      if (b.low < lowestLow) lowestLow = b.low;
+    }
+    const denom = highestHigh - lowestLow;
+    const rawWpr = denom > 0 ? -100 * ((highestHigh - price) / denom) : -50;
+    nextWpr = Math.max(-100, Math.min(0, Math.round(rawWpr * 100) / 100));
+  }
+
+  let nextMa20: number | null = lastBar.ma20;
+  if (n >= maPeriod) {
+    let sum = price;
+    for (let j = n - maPeriod; j < lastIdx; j++) {
+      sum += prev.bars[j].close;
+    }
+    nextMa20 = Number((sum / maPeriod).toFixed(4));
+  }
+
+  const nextBars = prev.bars.slice();
+  nextBars[lastIdx] = {
+    ...lastBar,
+    close: price,
+    high: nextHigh,
+    low: nextLow,
+    stochK: nextWpr,
+    ma20: nextMa20,
+  };
+
+  return {
+    ...prev,
+    bars: nextBars,
+    latestStochK: nextWpr,
+    latestMa20: nextMa20,
+  };
+}
+
