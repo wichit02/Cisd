@@ -458,14 +458,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       const signal: 'BUY' | 'SELL' = side === 'OVER_80' ? 'SELL' : 'BUY';
       const condLabel =
         signal === 'BUY'
-          ? 'M15 CISD ขาขึ้น + M1 Stoch(15,3,3) ปิด < 20'
-          : 'M15 CISD ขาลง + M1 Stoch(15,3,3) ปิด > 80';
+          ? 'M15 CISD ขาขึ้น + M1 WPR(70) ปิด < -80'
+          : 'M15 CISD ขาลง + M1 WPR(70) ปิด > -20';
       const roundTag = t01Round > 0 ? ` รอบ ${t01Round}` : '';
 
       trigger10sSound(signal);
 
       setLatestAlertBanner(
-        `${mode === 'sim' ? '[จำลอง] ' : ''}${symbol} · ${signal === 'BUY' ? '🟢 Stoch ปิด 20' : '🔴 Stoch ปิด 80'} (${signal}${roundTag}) · ${condLabel} (${stochK.toFixed(
+        `${mode === 'sim' ? '[จำลอง] ' : ''}${symbol} · ${signal === 'BUY' ? '🟢 WPR ปิด -80' : '🔴 WPR ปิด -20'} (${signal}${roundTag}) · ${condLabel} (${stochK.toFixed(
           2
         )}) · ปิด ${closePrice.toFixed(spec.digits)} (${timeLabel})`
       );
@@ -532,7 +532,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         symbol,
         timeframe: 'M1',
         signal,
-        aoPrev: signal === 'SELL' ? 80 : 20,
+        aoPrev: signal === 'SELL' ? -20 : -80,
         aoCurr: stochK,
         price: closePrice,
         pushStatus: mode === 'live' ? `ท่า T01${roundTag}` : `จำลอง T01${roundTag}`,
@@ -568,7 +568,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         );
         if (!res.ok) {
           const errBody = await res.json().catch(() => ({}));
-          throw new Error(errBody.error || 'ดึงข้อมูลกราฟจริง M1 Stoch(15,3,3) ไม่สำเร็จ');
+          throw new Error(errBody.error || 'ดึงข้อมูลกราฟจริง M1 WPR(70) ไม่สำเร็จ');
         }
         const data = (await res.json()) as LiveStochFeedResponse;
 
@@ -640,13 +640,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 currT01.lastAlertBarIso === closedBar.timestampIso;
 
               if (activeBias === 'BUY') {
-                // Rule 1 reset: M1 bounced > 80 silently resets cycle for Round 2 < 20
-                if (closedBar.stochK > 80 && !serverAlreadyAlertedThisBar) {
+                // Rule 1 reset: M1 WPR(70) bounced > -20 silently resets cycle for Round 2 < -80
+                if (closedBar.stochK > -20 && !serverAlreadyAlertedThisBar) {
                   liveWaitingResetRef.current = false;
                   continue;
                 }
 
-                if (closedBar.stochK < 20) {
+                if (closedBar.stochK < -80) {
                   const shouldTrigger =
                     (isJustClosed && serverAlreadyAlertedThisBar) ||
                     (!liveWaitingResetRef.current && !serverAlreadyAlertedThisBar);
@@ -687,13 +687,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   }
                 }
               } else if (activeBias === 'SELL') {
-                // Rule 1 reset: M1 dipped < 20 silently resets cycle for Round 2 > 80
-                if (closedBar.stochK < 20 && !serverAlreadyAlertedThisBar) {
+                // Rule 1 reset: M1 WPR(70) dipped < -80 silently resets cycle for Round 2 > -20
+                if (closedBar.stochK < -80 && !serverAlreadyAlertedThisBar) {
                   liveWaitingResetRef.current = false;
                   continue;
                 }
 
-                if (closedBar.stochK > 80) {
+                if (closedBar.stochK > -20) {
                   const shouldTrigger =
                     (isJustClosed && serverAlreadyAlertedThisBar) ||
                     (!liveWaitingResetRef.current && !serverAlreadyAlertedThisBar);
@@ -919,7 +919,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (!pushedViaServer) {
         await showLocalMobileNotification({
           title: `เปิดแจ้งเตือน ท่า T01 (${symbol} M15 + M1) สำเร็จ`,
-          body: `เซิร์ฟเวอร์พร้อมแจ้งเตือน ${symbol} เมื่อครบ Step 1 M15 CISD + Step 2 M1 Stoch (<20 / >80)`,
+          body: `เซิร์ฟเวอร์พร้อมแจ้งเตือน ${symbol} เมื่อครบ Step 1 M15 CISD + Step 2 M1 WPR(70) (<-80 / >-20)`,
           tag: `stoch-mobile-ready-${Date.now()}`,
           url: `/?tab=m1&symbol=${encodeURIComponent(symbol)}`,
         });
@@ -938,7 +938,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         setMobileNotifyReady(true);
         const shown = await showLocalMobileNotification({
           title: `เปิดแจ้งเตือน ท่า T01 (${symbol} M15 + M1) สำเร็จ`,
-          body: `เซิร์ฟเวอร์พร้อมแจ้งเตือน ${symbol} เมื่อครบ Step 1 M15 CISD + Step 2 M1 Stoch (<20 / >80)`,
+          body: `เซิร์ฟเวอร์พร้อมแจ้งเตือน ${symbol} เมื่อครบ Step 1 M15 CISD + Step 2 M1 WPR(70) (<-80 / >-20)`,
           tag: `stoch-mobile-ready-${Date.now()}`,
           url: `/?tab=m1&symbol=${encodeURIComponent(symbol)}`,
         });
@@ -1011,8 +1011,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     simRoundCountRef.current = 0;
     const msg = `[จำลอง] M15 CISD สลับเป็นฝั่ง${
       nextBias === 'BUY'
-        ? 'ขาขึ้น (BUY) → ยกเลิกฝั่งเดิม รอ M1 Stoch ปิด < 20'
-        : 'ขาลง (SELL) → ยกเลิกฝั่งเดิม รอ M1 Stoch ปิด > 80'
+        ? 'ขาขึ้น (BUY) → ยกเลิกฝั่งเดิม รอ M1 WPR(70) ปิด < -80'
+        : 'ขาลง (SELL) → ยกเลิกฝั่งเดิม รอ M1 WPR(70) ปิด > -20'
     }`;
     setLatestAlertBanner(msg);
     setSimNoticeToast(msg);
@@ -1025,17 +1025,17 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       const bias = simBiasRef.current;
 
       if (bias === 'BUY') {
-        if (closedBar.stochK > 80 && simWaitingResetRef.current) {
+        if (closedBar.stochK > -20 && simWaitingResetRef.current) {
           simWaitingResetRef.current = false;
           setSimWaitingReset(false);
-          const msg = `[จำลอง] M1 Stoch เด้ง > 80 (${closedBar.stochK.toFixed(
+          const msg = `[จำลอง] M1 WPR(70) เด้ง > -20 (${closedBar.stochK.toFixed(
             2
-          )}) → รีเซ็ตสิทธิ์แล้ว รอย่อปิด < 20 รอบ ${simRoundCountRef.current + 1}`;
+          )}) → รีเซ็ตสิทธิ์แล้ว รอย่อปิด < -80 รอบ ${simRoundCountRef.current + 1}`;
           setLatestAlertBanner(msg);
           if (showResetToast) setSimNoticeToast(msg);
           return;
         }
-        if (closedBar.stochK < 20 && !simWaitingResetRef.current) {
+        if (closedBar.stochK < -80 && !simWaitingResetRef.current) {
           simWaitingResetRef.current = true;
           setSimWaitingReset(true);
           const nextRound = simRoundCountRef.current + 1;
@@ -1057,17 +1057,17 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           }
         }
       } else {
-        if (closedBar.stochK < 20 && simWaitingResetRef.current) {
+        if (closedBar.stochK < -80 && simWaitingResetRef.current) {
           simWaitingResetRef.current = false;
           setSimWaitingReset(false);
-          const msg = `[จำลอง] M1 Stoch ย่อ < 20 (${closedBar.stochK.toFixed(
+          const msg = `[จำลอง] M1 WPR(70) ย่อ < -80 (${closedBar.stochK.toFixed(
             2
-          )}) → รีเซ็ตสิทธิ์แล้ว รอเด้งปิด > 80 รอบ ${simRoundCountRef.current + 1}`;
+          )}) → รีเซ็ตสิทธิ์แล้ว รอเด้งปิด > -20 รอบ ${simRoundCountRef.current + 1}`;
           setLatestAlertBanner(msg);
           if (showResetToast) setSimNoticeToast(msg);
           return;
         }
-        if (closedBar.stochK > 80 && !simWaitingResetRef.current) {
+        if (closedBar.stochK > -20 && !simWaitingResetRef.current) {
           simWaitingResetRef.current = true;
           setSimWaitingReset(true);
           const nextRound = simRoundCountRef.current + 1;
@@ -1552,21 +1552,21 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return priceTopY + 12 + ratio * (priceH - 24);
   };
 
-  const stochToY = (val: number) => {
-    const clamped = Math.max(0, Math.min(100, val));
-    return stochTopY + 12 + ((100 - clamped) / 100) * (stochH - 20);
+  const wprToY = (val: number) => {
+    const clamped = Math.max(-100, Math.min(0, val));
+    return stochTopY + 12 + ((0 - clamped) / 100) * (stochH - 20);
   };
 
-  const stochKPoints = useMemo(() => {
+  const wprPoints = useMemo(() => {
     const pts: string[] = [];
     visibleBars.forEach((b, idx) => {
       if (b.stochK === null) return;
       const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
-      const y = stochToY(b.stochK);
+      const y = wprToY(b.stochK);
       pts.push(`${xCenter.toFixed(1)},${y.toFixed(1)}`);
     });
     return pts.join(' ');
-  }, [visibleBars, plotLeft, slotW]);
+  }, [visibleBars, plotLeft, slotW, stochTopY, stochH]);
 
   const latestCloseY = latestFormingBar ? priceToY(latestFormingBar.close) : priceH / 2;
   const priceTickRatios = [0.08, 0.29, 0.5, 0.71, 0.92];
@@ -1620,7 +1620,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-400">
             <span className="font-semibold text-blue-600 dark:text-blue-400">{symbol}</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="font-medium text-slate-700 dark:text-slate-300">M1 · Stoch(15,3,3)</span>
+            <span className="font-medium text-slate-700 dark:text-slate-300">M1 · WPR(70)</span>
           </div>
         </div>
 
@@ -1636,7 +1636,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                M15 CISD ขึ้น (รอ &lt; 20)
+                M15 CISD ขึ้น (รอ &lt; -80)
               </button>
               <button
                 type="button"
@@ -1647,7 +1647,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                M15 CISD ลง (รอ &gt; 80)
+                M15 CISD ลง (รอ &gt; -20)
               </button>
             </div>
           )}
@@ -1677,7 +1677,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 text-[13px] font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-rose-700"
               >
                 <ArrowUpRight className="h-4 w-4" />
-                ทดสอบ &gt; 80
+                ทดสอบ &gt; -20
               </button>
 
               <button
@@ -1689,7 +1689,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-[13px] font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-emerald-700"
               >
                 <ArrowDownRight className="h-4 w-4" />
-                ทดสอบ &lt; 20
+                ทดสอบ &lt; -80
               </button>
 
               <button
@@ -1789,8 +1789,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-[13px] font-medium text-slate-700 dark:text-slate-200 focus:border-blue-600 focus:outline-none"
               >
                 <option value="both">ท่า T01 ทั้ง BUY &amp; SELL</option>
-                <option value="under20_only">เฉพาะ BUY (M15 ขึ้น + M1 &lt; 20)</option>
-                <option value="over80_only">เฉพาะ SELL (M15 ลง + M1 &gt; 80)</option>
+                <option value="under20_only">เฉพาะ BUY (M15 ขึ้น + M1 &lt; -80)</option>
+                <option value="over80_only">เฉพาะ SELL (M15 ลง + M1 &gt; -20)</option>
               </select>
 
               {soundSecondsLeft > 0 && (
@@ -1846,9 +1846,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               )}
               <span>
                 {alertToast.mode === 'sim' ? '[จำลอง] ' : '[กราฟจริง] '}
-                {symbol} · {alertToast.side === 'UNDER_20' ? '🟢 Stoch ปิด 20' : '🔴 Stoch ปิด 80'} (
+                {symbol} · {alertToast.side === 'UNDER_20' ? '🟢 WPR ปิด -80' : '🔴 WPR ปิด -20'} (
                 {alertToast.side === 'UNDER_20' ? 'BUY' : 'SELL'} รอบ {alertToast.t01Round}) ·{' '}
-                {alertToast.side === 'UNDER_20' ? 'M15 ขึ้น + M1 < 20' : 'M15 ลง + M1 > 80'} (Stoch{' '}
+                {alertToast.side === 'UNDER_20' ? 'M15 ขึ้น + M1 < -80' : 'M15 ลง + M1 > -20'} (WPR(70){' '}
                 {alertToast.stochK.toFixed(2)}) · ปิด {alertToast.price.toFixed(spec.digits)}
               </span>
             </div>
@@ -1966,8 +1966,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                         : ''}{' '}
                       · Step 2:{' '}
                       {t01State.waitingReset
-                        ? `เตือนรอบ ${t01State.roundCount} แล้ว (รอ > 80 รีเซ็ต)`
-                        : `รอ M1 < 20${
+                        ? `เตือนรอบ ${t01State.roundCount} แล้ว (รอ > -20 รีเซ็ต)`
+                        : `รอ M1 < -80${
                             t01State.roundCount > 0 ? ` (รอบ ${t01State.roundCount + 1})` : ''
                           }`}
                     </span>
@@ -1979,8 +1979,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                         : ''}{' '}
                       · Step 2:{' '}
                       {t01State.waitingReset
-                        ? `เตือนรอบ ${t01State.roundCount} แล้ว (รอ < 20 รีเซ็ต)`
-                        : `รอ M1 > 80${
+                        ? `เตือนรอบ ${t01State.roundCount} แล้ว (รอ < -80 รีเซ็ต)`
+                        : `รอ M1 > -20${
                             t01State.roundCount > 0 ? ` (รอบ ${t01State.roundCount + 1})` : ''
                           }`}
                     </span>
@@ -1994,9 +1994,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     Sim Step 1: M15 {simBias === 'BUY' ? 'ขึ้น' : 'ลง'} · Step 2:{' '}
                     {simWaitingReset
                       ? `เตือนรอบ ${simRoundCount} แล้ว (รอ ${
-                          simBias === 'BUY' ? '> 80' : '< 20'
+                          simBias === 'BUY' ? '> -20' : '< -80'
                         } รีเซ็ต)`
-                      : `รอ M1 ${simBias === 'BUY' ? '< 20' : '> 80'} (รอบ ${simRoundCount + 1})`}
+                      : `รอ M1 ${simBias === 'BUY' ? '< -80' : '> -20'} (รอบ ${simRoundCount + 1})`}
                   </span>
                 )}
               </span>
@@ -2019,14 +2019,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               </span>
               <span
                 className={`font-semibold ${
-                  activeStochVal !== null && activeStochVal > 80
+                  activeStochVal !== null && activeStochVal > -20
                     ? 'text-rose-400'
-                    : activeStochVal !== null && activeStochVal < 20
+                    : activeStochVal !== null && activeStochVal < -80
                     ? 'text-emerald-400'
-                    : 'text-teal-400'
+                    : 'text-cyan-400'
                 }`}
               >
-                Stoch {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
+                WPR(70) {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
               </span>
               {activeBar?.stochSwitchSide && (
                 <span
@@ -2037,8 +2037,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   }`}
                 >
                   {activeBar.stochSwitchSide === 'OVER_80'
-                    ? 'สลับฝั่งปิด > 80'
-                    : 'สลับฝั่งปิด < 20'}
+                    ? 'สลับฝั่งปิด > -20'
+                    : 'สลับฝั่งปิด < -80'}
                 </span>
               )}
             </div>
@@ -2194,27 +2194,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 viewBox={`0 0 ${svgW} ${totalH}`}
                 className="block max-w-none shrink-0 select-none"
                 role="img"
-                aria-label={`กราฟแท่งเทียน ${symbol} M1 พร้อม Stoch(15,3,3)`}
+                aria-label={`กราฟแท่งเทียน ${symbol} M1 พร้อม Williams' Percent Range (70)`}
               >
                 <defs>
                   <clipPath id={priceClipId}>
                     <rect x={0} y={priceTopY} width={plotRight} height={priceH} />
                   </clipPath>
-                  <linearGradient
-                    id="stoch-m1-zone-gradient"
-                    gradientUnits="userSpaceOnUse"
-                    x1={0}
-                    y1={stochToY(100)}
-                    x2={0}
-                    y2={stochToY(0)}
-                  >
-                    <stop offset="0%" stopColor="#fb7185" />
-                    <stop offset="20%" stopColor="#fb7185" />
-                    <stop offset="20%" stopColor="#14b8a6" />
-                    <stop offset="80%" stopColor="#14b8a6" />
-                    <stop offset="80%" stopColor="#22c55e" />
-                    <stop offset="100%" stopColor="#22c55e" />
-                  </linearGradient>
                 </defs>
                 <rect x={0} y={0} width={svgW} height={totalH} fill="#05080f" />
 
@@ -2304,7 +2289,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   )}
                 </g>
 
-                {/* Minimal Separator between Price Pane & Stoch(15,3,3) Pane */}
+                {/* Minimal Separator between Price Pane & Williams' Percent Range (70) Pane */}
                 <line
                   x1={plotLeft}
                   y1={stochTopY - 4}
@@ -2314,32 +2299,32 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   strokeWidth="1"
                 />
 
-                {/* Stoch(15,3,3) Zone Shading (>80 Overbought Rose, <20 Oversold Emerald) */}
+                {/* WPR(70) Zone Shading (>-20 Overbought Rose, <-80 Oversold Emerald) */}
                 <rect
                   x={plotLeft}
-                  y={stochToY(100)}
+                  y={wprToY(0)}
                   width={totalPlotW}
-                  height={Math.max(0, stochToY(80) - stochToY(100))}
+                  height={Math.max(0, wprToY(-20) - wprToY(0))}
                   fill="#f43f5e"
                   fillOpacity={0.11}
                 />
                 <rect
                   x={plotLeft}
-                  y={stochToY(20)}
+                  y={wprToY(-80)}
                   width={totalPlotW}
-                  height={Math.max(0, stochToY(0) - stochToY(20))}
+                  height={Math.max(0, wprToY(-100) - wprToY(-80))}
                   fill="#10b981"
                   fillOpacity={0.11}
                 />
 
-                {/* Stoch 80.00 (Coral Pink) & 20.00 (Emerald Green) Horizontal Dashed Lines */}
-                {[80, 20].map((level) => {
-                  const yLvl = stochToY(level);
-                  const isUpper = level === 80;
+                {/* WPR Levels: -20 (Coral Pink) & -80 (Emerald Green) Horizontal Dashed Lines */}
+                {[-20, -80].map((level) => {
+                  const yLvl = wprToY(level);
+                  const isUpper = level === -20;
                   const lvlColor = isUpper ? '#fb7185' : '#22c55e';
                   return (
                     <line
-                      key={`stoch-lvl-${level}`}
+                      key={`wpr-lvl-${level}`}
                       x1={plotLeft}
                       y1={yLvl}
                       x2={plotRight}
@@ -2352,15 +2337,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   );
                 })}
 
-                {/* Stoch %K Line */}
-                {stochKPoints && (
+                {/* Williams' Percent Range (70) Solid Cyan Line matching MT5 screenshot style */}
+                {wprPoints && (
                   <polyline
                     fill="none"
-                    stroke="url(#stoch-m1-zone-gradient)"
-                    strokeWidth="2.1"
+                    stroke="#00d8dc"
+                    strokeWidth="2.4"
                     strokeLinejoin="round"
                     strokeLinecap="round"
-                    points={stochKPoints}
+                    points={wprPoints}
                   />
                 )}
 
@@ -2368,7 +2353,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 {visibleBars.map((bar, idx) => {
                   if (!bar.stochSwitchSide || bar.stochK === null) return null;
                   const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
-                  const yDot = stochToY(bar.stochK);
+                  const yDot = wprToY(bar.stochK);
                   const isOver80 = bar.stochSwitchSide === 'OVER_80';
                   const activeBias =
                     feedMode === 'live' ? t01State?.activeBias ?? null : simBias;
@@ -2607,12 +2592,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               </g>
             )}
 
-            {[80, 20].map((level) => {
-              const yLvl = stochToY(level);
-              const lvlColor = level === 80 ? '#fb7185' : '#22c55e';
+            {[-20, -80].map((level) => {
+              const yLvl = wprToY(level);
+              const lvlColor = level === -20 ? '#fb7185' : '#22c55e';
               return (
                 <text
-                  key={`stoch-axis-${level}`}
+                  key={`wpr-axis-${level}`}
                   x={7.5}
                   y={yLvl + 3.5}
                   fontSize="11"
@@ -2654,7 +2639,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
             <Smartphone className="h-4 w-4 text-slate-700 dark:text-slate-300" />
-            <span>แจ้งเตือน ท่า T01 · {symbol} (M15 CISD + M1 Stoch)</span>
+            <span>แจ้งเตือน ท่า T01 · {symbol} (M15 CISD + M1 WPR 70)</span>
           </div>
           <span className="font-mono text-xs font-medium text-slate-500 dark:text-slate-400">
             {feedMode === 'live' ? 'Live M1' : 'Sim M1'}
@@ -2672,7 +2657,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   t01State.biasCisdLevel !== null
                     ? t01State.biasCisdLevel.toFixed(spec.digits)
                     : '-'
-                }) · แจ้งเตือน BUY รอบ ${t01State.roundCount} แล้ว · กำลังรอ M1 เด้ง > 80 เพื่อรีเซ็ตรอบ ${
+                }) · แจ้งเตือน BUY รอบ ${t01State.roundCount} แล้ว · กำลังรอ M1 WPR(70) เด้ง > -20 เพื่อรีเซ็ตรอบ ${
                   t01State.roundCount + 1
                 }`
               ) : (
@@ -2680,7 +2665,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   t01State.biasCisdLevel !== null
                     ? t01State.biasCisdLevel.toFixed(spec.digits)
                     : '-'
-                }) พร้อมแล้ว · Step 2: กำลังรอแท่ง M1 ปิด Stoch < 20${
+                }) พร้อมแล้ว · Step 2: กำลังรอแท่ง M1 ปิด WPR(70) < -80${
                   t01State.roundCount > 0 ? ` (รอบ ${t01State.roundCount + 1})` : ''
                 }`
               )
@@ -2690,7 +2675,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   t01State.biasCisdLevel !== null
                     ? t01State.biasCisdLevel.toFixed(spec.digits)
                     : '-'
-                }) · แจ้งเตือน SELL รอบ ${t01State.roundCount} แล้ว · กำลังรอ M1 ย่อ < 20 เพื่อรีเซ็ตรอบ ${
+                }) · แจ้งเตือน SELL รอบ ${t01State.roundCount} แล้ว · กำลังรอ M1 WPR(70) ย่อ < -80 เพื่อรีเซ็ตรอบ ${
                   t01State.roundCount + 1
                 }`
               ) : (
@@ -2698,17 +2683,17 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   t01State.biasCisdLevel !== null
                     ? t01State.biasCisdLevel.toFixed(spec.digits)
                     : '-'
-                }) พร้อมแล้ว · Step 2: กำลังรอแท่ง M1 ปิด Stoch > 80${
+                }) พร้อมแล้ว · Step 2: กำลังรอแท่ง M1 ปิด WPR(70) > -20${
                   t01State.roundCount > 0 ? ` (รอบ ${t01State.roundCount + 1})` : ''
                 }`
               )
             ) : (
-              'Step 1: กำลังรอแท่ง M15 ปิดยืนยัน CISD ขึ้นหรือลง ก่อนเปิดรอจังหวะ M1 Stoch < 20 / > 80'
+              'Step 1: กำลังรอแท่ง M15 ปิดยืนยัน CISD ขึ้นหรือลง ก่อนเปิดรอจังหวะ M1 WPR(70) < -80 / > -20'
             )
           ) : (
             `โหมดจำลอง ท่า T01 (M15 ${
-              simBias === 'BUY' ? 'CISD ขึ้น → รอ M1 < 20' : 'CISD ลง → รอ M1 > 80'
-            }) — กดทดสอบ < 20 หรือ > 80 เพื่อทดสอบรอบ 1, รีเซ็ต และรอบ 2`
+              simBias === 'BUY' ? 'CISD ขึ้น → รอ M1 < -80' : 'CISD ลง → รอ M1 > -20'
+            }) — กดทดสอบ < -80 หรือ > -20 เพื่อทดสอบรอบ 1, รีเซ็ต และรอบ 2`
           )}
         </div>
 
@@ -2892,7 +2877,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               <span>
                 {serverSubscribersCount > 0
                   ? `อุปกรณ์รับ Web Push เชื่อมต่ออยู่ ${serverSubscribersCount} เครื่อง`
-                  : 'แจ้งเตือนทั้ง M15 CISD จบแท่ง และ M1 Stoch ท่า T01 (1 ครั้งต่อฝั่ง)'}
+                  : 'แจ้งเตือนทั้ง M15 CISD จบแท่ง และ M1 WPR(70) ท่า T01 (1 ครั้งต่อฝั่ง)'}
               </span>
               {serverLastCheckedAt && (
                 <span className="font-mono tabular-nums">
