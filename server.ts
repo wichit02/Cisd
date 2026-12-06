@@ -209,6 +209,7 @@ interface PersistedServerState {
   multiAssetDefaultedV3?: boolean;
   us100AlertOnlyV4?: boolean;
   githubSyncSignalsOffV5?: boolean;
+  wpr70MigratedV6?: boolean;
   stochM1Enabled: boolean;
   stochM1Direction: 'both' | 'over80_only' | 'under20_only';
   t01BySymbol: Record<TradingSymbol, SymbolT01PersistedState>;
@@ -385,6 +386,12 @@ function loadPersistedState(): PersistedServerState {
           ? sanitizeSymbolT01State(parsed.t01BySymbol.XAUUSD)
           : createDefaultSymbolT01State(),
       };
+      if (parsed.wpr70MigratedV6 !== true) {
+        for (const sym of ALL_SYMBOLS) {
+          t01BySymbol[sym].t01SeededHistoryForBiasIso = null;
+          t01BySymbol[sym].stochM1LastSide = null;
+        }
+      }
 
       const parsedValidSymbols = Array.isArray(parsed.symbols)
         ? parsed.symbols
@@ -409,6 +416,7 @@ function loadPersistedState(): PersistedServerState {
         multiAssetDefaultedV3: true,
         us100AlertOnlyV4: true,
         githubSyncSignalsOffV5: true,
+        wpr70MigratedV6: true,
         stochM1Enabled:
           typeof parsed.stochM1Enabled === 'boolean' ? parsed.stochM1Enabled : true,
         stochM1Direction:
@@ -502,7 +510,8 @@ function loadPersistedState(): PersistedServerState {
         parsed.m15StandaloneDefaultedV2 !== true ||
         parsed.multiAssetDefaultedV3 !== true ||
         parsed.us100AlertOnlyV4 !== true ||
-        parsed.githubSyncSignalsOffV5 !== true
+        parsed.githubSyncSignalsOffV5 !== true ||
+        parsed.wpr70MigratedV6 !== true
       ) {
         savePersistedState(migratedState);
       }
@@ -526,6 +535,7 @@ function loadPersistedState(): PersistedServerState {
     multiAssetDefaultedV3: true,
     us100AlertOnlyV4: true,
     githubSyncSignalsOffV5: true,
+    wpr70MigratedV6: true,
     stochM1Enabled: true,
     stochM1Direction: 'both',
     t01BySymbol: {
@@ -2096,9 +2106,9 @@ function detectStochServer(
     };
   }
 
-  const kPeriod = 15;
-  const slowing = 3;
-  const dPeriod = 3;
+  const wprPeriod = 70;
+  const upperLevel = -20;
+  const lowerLevel = -80;
   const maPeriod = 20;
 
   const ma20Values: Array<number | null> = new Array(n).fill(null);
@@ -2113,57 +2123,18 @@ function detectStochServer(
     }
   }
 
-  const numerators: Array<number | null> = new Array(n).fill(null);
-  const denominators: Array<number | null> = new Array(n).fill(null);
-
-  for (let i = 0; i < n; i++) {
-    if (i < kPeriod - 1) continue;
+  // MT5 Williams' Percent Range iWPR(70): -100 * (HighestHigh(70) - Close) / (HighestHigh(70) - LowestLow(70))
+  const wprValues: Array<number | null> = new Array(n).fill(null);
+  for (let i = wprPeriod - 1; i < n; i++) {
     let highestHigh = -Infinity;
     let lowestLow = Infinity;
-    for (let j = i - (kPeriod - 1); j <= i; j++) {
+    for (let j = i - (wprPeriod - 1); j <= i; j++) {
       if (rawBars[j].high > highestHigh) highestHigh = rawBars[j].high;
       if (rawBars[j].low < lowestLow) lowestLow = rawBars[j].low;
     }
-    numerators[i] = rawBars[i].close - lowestLow;
-    denominators[i] = highestHigh - lowestLow;
-  }
-
-  const kValues: Array<number | null> = new Array(n).fill(null);
-  const firstKIdx = kPeriod - 1 + (slowing - 1);
-  for (let i = firstKIdx; i < n; i++) {
-    let sumNum = 0;
-    let sumDen = 0;
-    let valid = true;
-    for (let j = i - (slowing - 1); j <= i; j++) {
-      const num = numerators[j];
-      const den = denominators[j];
-      if (num === null || den === null) {
-        valid = false;
-        break;
-      }
-      sumNum += num;
-      sumDen += den;
-    }
-    if (!valid) continue;
-    const rawK = sumDen > 0 ? (sumNum / sumDen) * 100 : 50;
-    kValues[i] = Math.max(0, Math.min(100, Math.round(rawK * 100) / 100));
-  }
-
-  const dValues: Array<number | null> = new Array(n).fill(null);
-  const firstDIdx = firstKIdx + (dPeriod - 1);
-  for (let i = firstDIdx; i < n; i++) {
-    let sumK = 0;
-    let valid = true;
-    for (let j = i - (dPeriod - 1); j <= i; j++) {
-      const k = kValues[j];
-      if (k === null) {
-        valid = false;
-        break;
-      }
-      sumK += k;
-    }
-    if (!valid) continue;
-    dValues[i] = Math.round((sumK / dPeriod) * 100) / 100;
+    const denom = highestHigh - lowestLow;
+    const rawWpr = denom > 0 ? -100 * ((highestHigh - rawBars[i].close) / denom) : -50;
+    wprValues[i] = Math.max(-100, Math.min(0, Math.round(rawWpr * 100) / 100));
   }
 
   let currentSide: StochSide | null = initialSide;
@@ -2172,34 +2143,33 @@ function detectStochServer(
 
   for (let i = 0; i < n; i++) {
     const bar = rawBars[i];
-    const stochK = kValues[i];
-    const stochD = dValues[i];
+    const wprVal = wprValues[i];
     const isOpenFormingBar = i === n - 1;
 
     let stochSwitchSide: StochSide | null = null;
     let stochSignal: 'BUY' | 'SELL' | null = null;
 
-    if (!isOpenFormingBar && stochK !== null) {
-      if (stochK > 80 && currentSide !== 'OVER_80') {
+    if (!isOpenFormingBar && wprVal !== null) {
+      if (wprVal > upperLevel && currentSide !== 'OVER_80') {
         stochSwitchSide = 'OVER_80';
         stochSignal = 'SELL';
         currentSide = 'OVER_80';
         lastSwitchInfo = {
           side: 'OVER_80',
           signal: 'SELL',
-          stochK,
+          stochK: wprVal,
           price: bar.close,
           timeLabel: bar.timeLabel,
           timestampIso: bar.timestampIso,
         };
-      } else if (stochK < 20 && currentSide !== 'UNDER_20') {
+      } else if (wprVal < lowerLevel && currentSide !== 'UNDER_20') {
         stochSwitchSide = 'UNDER_20';
         stochSignal = 'BUY';
         currentSide = 'UNDER_20';
         lastSwitchInfo = {
           side: 'UNDER_20',
           signal: 'BUY',
-          stochK,
+          stochK: wprVal,
           price: bar.close,
           timeLabel: bar.timeLabel,
           timestampIso: bar.timestampIso,
@@ -2211,8 +2181,8 @@ function detectStochServer(
       ...bar,
       index: i,
       ma20: ma20Values[i],
-      stochK,
-      stochD,
+      stochK: wprVal,
+      stochD: null,
       stochSwitchSide,
       stochSignal,
     });
@@ -3025,7 +2995,7 @@ function buildStochM1FeedFromBars(params: {
   livePriceTsSec?: number;
 }): StochM1FeedResult | null {
   const { symbol, rawBars, source, feedProvider, brokerSymbol, livePrice, livePriceTsSec } = params;
-  if (rawBars.length < 22) return null;
+  if (rawBars.length < 70) return null;
 
   const mapping = YAHOO_SYMBOL_MAP[symbol];
   const bucketSec = 60;
@@ -3060,7 +3030,7 @@ function buildStochM1FeedFromBars(params: {
   }
 
   const sorted = [...byBucket.values()].sort((a, b) => a.tsSec - b.tsSec);
-  if (sorted.length < 22) return null;
+  if (sorted.length < 70) return null;
 
   if (livePrice && Number.isFinite(livePrice) && livePrice > 0) {
     const tickSec = livePriceTsSec && livePriceTsSec > 0 ? livePriceTsSec : Math.floor(Date.now() / 1000);
@@ -3094,7 +3064,7 @@ function buildStochM1FeedFromBars(params: {
     };
   });
 
-  if (recentSlice.length < 22) return null;
+  if (recentSlice.length < 70) return null;
 
   const detected = detectStochServer(recentSlice);
   const latestBarTs = new Date(detected.bars[detected.bars.length - 1].timestampIso).getTime();
@@ -3217,7 +3187,7 @@ async function fetchYahooStochM1(symbol: TradingSymbol): Promise<StochM1FeedResu
   });
 
   if (!built) {
-    throw new Error('ข้อมูล M1 ไม่เพียงพอสำหรับคำนวณ Stoch(15,3,3)');
+    throw new Error('ข้อมูล M1 ไม่เพียงพอสำหรับคำนวณ Williams %R (70)');
   }
   return built;
 }
@@ -3230,7 +3200,7 @@ async function getLiveStochM1Feed(
   const xmBridge = xmBridgeBySymbol[symbol];
   const cfdStream = cfdStreamBySymbol[symbol];
 
-  if (isXmBridgeActive(symbol) && xmBridge.barsByTf.M1.length >= 22) {
+  if (isXmBridgeActive(symbol) && xmBridge.barsByTf.M1.length >= 70) {
     const bridgeFeed = buildStochM1FeedFromBars({
       symbol,
       rawBars: xmBridge.barsByTf.M1,
@@ -3244,7 +3214,7 @@ async function getLiveStochM1Feed(
   }
 
   const cfdM1Bars = getCfdStreamM1Bars(symbol);
-  if (cfdM1Bars.length >= 22) {
+  if (cfdM1Bars.length >= 70) {
     const cfdLivePrice = cfdStream.lastBid > 0 ? cfdStream.lastBid : cfdStream.lastPrice;
     const cfdFeed = buildStochM1FeedFromBars({
       symbol,
@@ -3474,7 +3444,7 @@ function formatTelegramSignalMessage(params: {
 
   if (params.strategy === 'STOCH') {
     const isSell = params.signal === 'SELL';
-    const header = isSell ? '🔴 Stoch ปิด 80' : '🟢 Stoch ปิด 20';
+    const header = isSell ? '🔴 WPR ปิด -20' : '🟢 WPR ปิด -80';
     const step1 = isSell
       ? `Step 1 (M15): ปิดต่ำกว่าแนว CISD${
           typeof params.cisdLevel === 'number' && Number.isFinite(params.cisdLevel)
@@ -3487,9 +3457,9 @@ function formatTelegramSignalMessage(params: {
             : ''
         }`;
     const step2 = isSell
-      ? 'Step 2 (M1): เด้งปิด Stoch(15,3,3) &gt; 80'
-      : 'Step 2 (M1): ย่อปิด Stoch(15,3,3) &lt; 20';
-    const stochText =
+      ? 'Step 2 (M1): เด้งปิด WPR(70) &gt; -20'
+      : 'Step 2 (M1): ย่อปิด WPR(70) &lt; -80';
+    const wprText =
       typeof params.stochK === 'number' && Number.isFinite(params.stochK)
         ? params.stochK.toFixed(2)
         : '-';
@@ -3507,7 +3477,7 @@ function formatTelegramSignalMessage(params: {
       '──────────────',
       escapeTelegramHtml(step1),
       step2,
-      `ค่า Stoch(15,3,3): ${escapeTelegramHtml(stochText)}`,
+      `ค่า WPR(70): ${escapeTelegramHtml(wprText)}`,
       `ราคาปิดแท่ง M1: ${escapeTelegramHtml(priceText)}`,
       ...(roundLine ? [escapeTelegramHtml(roundLine)] : []),
       `โหมด: ${escapeTelegramHtml(modeLabel)}`,
@@ -3955,14 +3925,14 @@ async function runBackgroundMonitorCycle() {
         }
       }
 
-      // STEP 2: Stoch(15,3,3) M1 aligned with active M15 CISD bias (ท่า T01) for this asset
-      // - BUY bias (M15 bullish CISD): wait M1 closed Stoch < 20 -> alert BUY once; must cross > 80 first to reset for Round 2
-      // - SELL bias (M15 bearish CISD): wait M1 closed Stoch > 80 -> alert SELL once; must cross < 20 first to reset for Round 2
+      // STEP 2: Williams' Percent Range WPR(70) M1 aligned with active M15 CISD bias (ท่า T01) for this asset
+      // - BUY bias (M15 bullish CISD): wait M1 closed WPR < -80 -> alert BUY once; must cross > -20 first to reset for Round 2
+      // - SELL bias (M15 bearish CISD): wait M1 closed WPR > -20 -> alert SELL once; must cross < -80 first to reset for Round 2
       if (persisted.stochM1Enabled && symState.t01ActiveBias) {
         try {
           const stochFeed = await getLiveStochM1Feed(sym);
           const stochBars = stochFeed.bars;
-          if (stochBars.length >= 22) {
+          if (stochBars.length >= 70) {
             const biasCloseMs = symState.t01BiasCloseIso
               ? new Date(symState.t01BiasCloseIso).getTime()
               : 0;
@@ -3982,25 +3952,25 @@ async function runBackgroundMonitorCycle() {
                 }
                 lastSeededIso = b.timestampIso;
                 if (bCloseMs <= biasCloseMs) {
-                  if (b.stochK > 80) lastSide = 'OVER_80';
-                  else if (b.stochK < 20) lastSide = 'UNDER_20';
+                  if (b.stochK > -20) lastSide = 'OVER_80';
+                  else if (b.stochK < -80) lastSide = 'UNDER_20';
                   continue;
                 }
                 if (symState.t01ActiveBias === 'BUY') {
-                  if (b.stochK < 20 && !waitingReset) {
+                  if (b.stochK < -80 && !waitingReset) {
                     waitingReset = true;
                     lastSide = 'UNDER_20';
                     rounds += 1;
-                  } else if (b.stochK > 80) {
+                  } else if (b.stochK > -20) {
                     lastSide = 'OVER_80';
                     if (waitingReset) waitingReset = false;
                   }
                 } else if (symState.t01ActiveBias === 'SELL') {
-                  if (b.stochK > 80 && !waitingReset) {
+                  if (b.stochK > -20 && !waitingReset) {
                     waitingReset = true;
                     lastSide = 'OVER_80';
                     rounds += 1;
-                  } else if (b.stochK < 20) {
+                  } else if (b.stochK < -80) {
                     lastSide = 'UNDER_20';
                     if (waitingReset) waitingReset = false;
                   }
@@ -4050,20 +4020,20 @@ async function runBackgroundMonitorCycle() {
               symState.t01LastProcessedM1BarIso = closedBar.timestampIso;
 
               if (symState.t01ActiveBias === 'BUY') {
-                if (closedBar.stochK > 80) {
+                if (closedBar.stochK > -20) {
                   symState.stochM1LastSide = 'OVER_80';
                   if (symState.t01WaitingReset) {
-                    // Rule 1: M1 bounced > 80 while M15 stays bullish -> reset cycle so next < 20 can fire Round 2+
+                    // Rule 1: M1 WPR(70) bounced > -20 while M15 stays bullish -> reset cycle so next < -80 can fire Round 2+
                     symState.t01WaitingReset = false;
                   }
                   syncPersistence();
                   continue;
                 }
-                if (closedBar.stochK >= 20) {
+                if (closedBar.stochK >= -80) {
                   syncPersistence();
                   continue;
                 }
-                // closedBar.stochK < 20
+                // closedBar.stochK < -80
                 symState.stochM1LastSide = 'UNDER_20';
                 const dedupeKey = getCanonicalLiveSignalKey(
                   'STOCH',
@@ -4114,8 +4084,8 @@ async function runBackgroundMonitorCycle() {
                   continue;
                 }
 
-                const title = `🟢 Stoch ปิด 20 · ${sym}`;
-                const body = `${sym} M15 CISD ขึ้น + M1 Stoch ปิด < 20 (${closedBar.stochK.toFixed(
+                const title = `🟢 WPR ปิด -80 · ${sym}`;
+                const body = `${sym} M15 CISD ขึ้น + M1 WPR(70) ปิด < -80 (${closedBar.stochK.toFixed(
                   2
                 )}) | ปิด ${closedBar.close.toFixed(2)}`;
 
@@ -4183,20 +4153,20 @@ async function runBackgroundMonitorCycle() {
                 syncPersistence();
                 scheduleGithubAutoSync('signal-event', 1000);
               } else if (symState.t01ActiveBias === 'SELL') {
-                if (closedBar.stochK < 20) {
+                if (closedBar.stochK < -80) {
                   symState.stochM1LastSide = 'UNDER_20';
                   if (symState.t01WaitingReset) {
-                    // Rule 1: M1 dipped < 20 while M15 stays bearish -> reset cycle so next > 80 can fire Round 2+
+                    // Rule 1: M1 WPR(70) dipped < -80 while M15 stays bearish -> reset cycle so next > -20 can fire Round 2+
                     symState.t01WaitingReset = false;
                   }
                   syncPersistence();
                   continue;
                 }
-                if (closedBar.stochK <= 80) {
+                if (closedBar.stochK <= -20) {
                   syncPersistence();
                   continue;
                 }
-                // closedBar.stochK > 80
+                // closedBar.stochK > -20
                 symState.stochM1LastSide = 'OVER_80';
                 const dedupeKey = getCanonicalLiveSignalKey(
                   'STOCH',
@@ -4247,8 +4217,8 @@ async function runBackgroundMonitorCycle() {
                   continue;
                 }
 
-                const title = `🔴 Stoch ปิด 80 · ${sym}`;
-                const body = `${sym} M15 CISD ลง + M1 Stoch ปิด > 80 (${closedBar.stochK.toFixed(
+                const title = `🔴 WPR ปิด -20 · ${sym}`;
+                const body = `${sym} M15 CISD ลง + M1 WPR(70) ปิด > -20 (${closedBar.stochK.toFixed(
                   2
                 )}) | ปิด ${closedBar.close.toFixed(2)}`;
 
@@ -4678,7 +4648,7 @@ async function startServer() {
       res.json(data);
     } catch (err: any) {
       res.status(502).json({
-        error: err?.message || 'ไม่สามารถดึงข้อมูลกราฟ Stoch M1 ได้ในขณะนี้',
+        error: err?.message || 'ไม่สามารถดึงข้อมูลกราฟ WPR(70) M1 ได้ในขณะนี้',
       });
     }
   });
@@ -5161,7 +5131,7 @@ async function startServer() {
       token,
       chatId,
       [
-        '✅ ทดสอบระบบแจ้งเตือน ท่า T01 (CISD M15 & Stoch M1)',
+        '✅ ทดสอบระบบแจ้งเตือน ท่า T01 (CISD M15 & WPR(70) M1)',
         '──────────────',
         'สถานะ: เชื่อมต่อ Telegram สำเร็จ',
         `สินทรัพย์ที่เฝ้าดู: ${activeSymbolsLabel}`,
@@ -5365,12 +5335,12 @@ async function startServer() {
     if (strategy === 'STOCH') {
       const isSell = signal === 'SELL';
       const condLabel = isSell
-        ? 'M15 CISD ลง + M1 Stoch ปิด > 80'
-        : 'M15 CISD ขึ้น + M1 Stoch ปิด < 20';
-      const stochTxt = stochK !== null && Number.isFinite(stochK) ? stochK.toFixed(2) : '-';
+        ? 'M15 CISD ลง + M1 WPR(70) ปิด > -20'
+        : 'M15 CISD ขึ้น + M1 WPR(70) ปิด < -80';
+      const wprTxt = stochK !== null && Number.isFinite(stochK) ? stochK.toFixed(2) : '-';
       const priceTxt = Number.isFinite(price) && price > 0 ? price.toFixed(2) : '-';
-      pushTitle = `${modePrefix}${isSell ? '🔴 Stoch ปิด 80' : '🟢 Stoch ปิด 20'} · ${symbol}`;
-      pushBody = `${symbol} ${condLabel} (${stochTxt}) | ปิด ${priceTxt}`;
+      pushTitle = `${modePrefix}${isSell ? '🔴 WPR ปิด -20' : '🟢 WPR ปิด -80'} · ${symbol}`;
+      pushBody = `${symbol} ${condLabel} (${wprTxt}) | ปิด ${priceTxt}`;
     } else if (strategy === 'CISD') {
       const condLabel =
         signal === 'SELL' ? 'ปิดต่ำกว่าระดับ CISD' : 'ปิดเหนือระดับ CISD';
