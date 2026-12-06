@@ -227,16 +227,16 @@ export async function dispatchMobileSignalNotification(params: {
     let url = '/';
 
     if (params.strategy === 'STOCH') {
-      const stochText =
+      const wprText =
         typeof params.stochK === 'number' && Number.isFinite(params.stochK)
           ? params.stochK.toFixed(2)
           : '-';
-      title = `${modePrefix}${params.signal === 'SELL' ? '🔴 Stoch ปิด 80' : '🟢 Stoch ปิด 20'} · ${params.symbol}`;
+      title = `${modePrefix}${params.signal === 'SELL' ? '🔴 WPR ปิด -20' : '🟢 WPR ปิด -80'} · ${params.symbol}`;
       body = `${params.symbol} ${
         params.signal === 'BUY'
-          ? 'M15 CISD ขึ้น + M1 Stoch < 20'
-          : 'M15 CISD ลง + M1 Stoch > 80'
-      } (${stochText}) | ปิด ${params.price.toFixed(2)}`;
+          ? 'M15 CISD ขึ้น + M1 WPR(70) < -80'
+          : 'M15 CISD ลง + M1 WPR(70) > -20'
+      } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
       url = `/?tab=m1&symbol=${encodeURIComponent(params.symbol)}`;
     } else if (params.strategy === 'CISD') {
       title = `${modePrefix}CISD ${params.timeframe} ${params.signal}: ${params.symbol}`;

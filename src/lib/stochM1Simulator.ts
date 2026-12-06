@@ -18,7 +18,7 @@ function formatM1Time(date: Date): string {
   return `${hh}:${mm}`;
 }
 
-// 28-bar cyclic M1 price pattern designed to swing Stoch(15,3,3) smoothly above 80 and below 20
+// Cyclic M1 price pattern designed to swing Williams' Percent Range WPR(70) smoothly above -20 and below -80
 const STOCH_M1_CYCLE = [
   0.55, 0.72, 0.85, 0.92, 0.78, 0.65, 0.45,
   -0.25, -0.45, -0.68, -0.82, -0.95, -0.88, -0.72,
@@ -39,7 +39,8 @@ export function planNextStochM1CloseDelta(
       : barTimestampOrIndex;
   const len = STOCH_M1_CYCLE.length;
   const phase = ((waveIdx % len) + len) % len;
-  return STOCH_M1_CYCLE[phase] * barStep;
+  const macroWave = Math.sin((waveIdx / 72) * Math.PI * 2) * 0.68;
+  return (STOCH_M1_CYCLE[phase] + macroWave) * barStep;
 }
 
 export function generateInitialStochM1Series(
@@ -164,7 +165,7 @@ export function finalizeStochM1BarAndOpenNext(
     close: lastClosed.close,
   });
 
-  const trimmed = rawBars.slice(-120).map((b, idx) => ({ ...b, index: idx }));
+  const trimmed = rawBars.slice(-420).map((b, idx) => ({ ...b, index: idx }));
   return detectStochOnBars(trimmed, { excludeLastBar: true });
 }
 
@@ -178,7 +179,7 @@ export function appendNextStochM1Bar(
   const intervalMs = 60 * 1000;
 
   const closedPrefix = existingBars.slice(0, -1);
-  const rawBars: StochRawOhlcBar[] = (closedPrefix.length >= 20 ? closedPrefix : existingBars).map(
+  const rawBars: StochRawOhlcBar[] = (closedPrefix.length >= 75 ? closedPrefix : existingBars).map(
     (b) => ({
       index: b.index,
       timeLabel: b.timeLabel,
@@ -211,24 +212,24 @@ export function appendNextStochM1Bar(
     const currentRes = detectStochOnBars(rawBars, { excludeLastBar: false });
     if (currentRes.currentSide === forceTarget) {
       const oppDir = forceTarget === 'OVER_80' ? -1 : 1;
-      for (let step = 0; step < 8; step++) {
+      for (let step = 0; step < 30; step++) {
         const lastClose = rawBars[rawBars.length - 1].close;
-        pushClosedBar(lastClose, lastClose + oppDir * barStep * 1.45);
+        pushClosedBar(lastClose, lastClose + oppDir * barStep * 2.1);
         const check = detectStochOnBars(rawBars, { excludeLastBar: false });
         if (check.currentSide !== forceTarget) break;
       }
     }
 
     const dir = forceTarget === 'OVER_80' ? 1 : -1;
-    for (let step = 0; step < 10; step++) {
+    for (let step = 0; step < 35; step++) {
       const lastClose = rawBars[rawBars.length - 1].close;
-      pushClosedBar(lastClose, lastClose + dir * barStep * 1.65);
+      pushClosedBar(lastClose, lastClose + dir * barStep * 2.3);
       const check = detectStochOnBars(rawBars, { excludeLastBar: false });
-      const lastK = check.bars[check.bars.length - 1]?.stochK;
+      const lastWpr = check.bars[check.bars.length - 1]?.stochK;
       if (
-        lastK !== null &&
-        ((forceTarget === 'OVER_80' && lastK > 82) ||
-          (forceTarget === 'UNDER_20' && lastK < 18))
+        lastWpr !== null &&
+        ((forceTarget === 'OVER_80' && lastWpr > -18) ||
+          (forceTarget === 'UNDER_20' && lastWpr < -82))
       ) {
         break;
       }
@@ -251,6 +252,6 @@ export function appendNextStochM1Bar(
     close: latestClosed.close,
   });
 
-  const trimmed = rawBars.slice(-120).map((b, idx) => ({ ...b, index: idx }));
+  const trimmed = rawBars.slice(-420).map((b, idx) => ({ ...b, index: idx }));
   return detectStochOnBars(trimmed, { excludeLastBar: true });
 }

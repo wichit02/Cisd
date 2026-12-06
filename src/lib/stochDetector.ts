@@ -37,24 +37,27 @@ export interface StochDetectionResult {
   lastSwitchInfo: LastStochSwitchInfo | null;
 }
 
+export const WPR_DEFAULT_PERIOD = 70;
+export const WPR_UPPER_LEVEL = -20;
+export const WPR_LOWER_LEVEL = -80;
+
 export interface DetectStochOptions {
   /** Set true on live/sim feeds where the final candle is still open/forming */
   excludeLastBar?: boolean;
   /** Initial persisted side before scanning bars (used when aligning with server state) */
   initialSide?: StochSide | null;
+  period?: number;
   kPeriod?: number;
-  slowing?: number;
-  dPeriod?: number;
   upperLevel?: number;
   lowerLevel?: number;
   maPeriod?: number;
 }
 
 /**
- * Exact MT5 iStochastic(15, 3, 3, MODE_SMA, STO_LOWHIGH) + Moving Average(20, Shift 0, Simple, Close)
+ * Exact MT5 Williams' Percent Range iWPR(70) with Levels -80 and -20
  * paired with one-time-per-side closed-bar alerting:
- * - Closes > 80: triggers OVER_80 (SELL / red dot) ONCE until a candle closes < 20.
- * - Closes < 20: triggers UNDER_20 (BUY / green dot) ONCE until a candle closes > 80.
+ * - Closes > -20: triggers OVER_80 (SELL / red dot) ONCE until a candle closes < -80.
+ * - Closes < -80: triggers UNDER_20 (BUY / green dot) ONCE until a candle closes > -20.
  */
 export function detectStochOnBars(
   rawBars: StochRawOhlcBar[],
@@ -72,11 +75,9 @@ export function detectStochOnBars(
     };
   }
 
-  const kPeriod = options?.kPeriod ?? 15;
-  const slowing = options?.slowing ?? 3;
-  const dPeriod = options?.dPeriod ?? 3;
-  const upperLevel = options?.upperLevel ?? 80;
-  const lowerLevel = options?.lowerLevel ?? 20;
+  const period = options?.period ?? options?.kPeriod ?? WPR_DEFAULT_PERIOD;
+  const upperLevel = options?.upperLevel ?? WPR_UPPER_LEVEL;
+  const lowerLevel = options?.lowerLevel ?? WPR_LOWER_LEVEL;
   const maPeriod = options?.maPeriod ?? 20;
   const excludeLastBar = Boolean(options?.excludeLastBar);
 
@@ -93,57 +94,18 @@ export function detectStochOnBars(
     }
   }
 
-  const numerators: Array<number | null> = new Array(n).fill(null);
-  const denominators: Array<number | null> = new Array(n).fill(null);
-
-  for (let i = 0; i < n; i++) {
-    if (i < kPeriod - 1) continue;
+  // MT5 Williams' Percent Range: %R = -100 * (HighestHigh(N) - Close) / (HighestHigh(N) - LowestLow(N))
+  const wprValues: Array<number | null> = new Array(n).fill(null);
+  for (let i = period - 1; i < n; i++) {
     let highestHigh = -Infinity;
     let lowestLow = Infinity;
-    for (let j = i - (kPeriod - 1); j <= i; j++) {
+    for (let j = i - (period - 1); j <= i; j++) {
       if (rawBars[j].high > highestHigh) highestHigh = rawBars[j].high;
       if (rawBars[j].low < lowestLow) lowestLow = rawBars[j].low;
     }
-    numerators[i] = rawBars[i].close - lowestLow;
-    denominators[i] = highestHigh - lowestLow;
-  }
-
-  const kValues: Array<number | null> = new Array(n).fill(null);
-  const firstKIdx = kPeriod - 1 + (slowing - 1);
-  for (let i = firstKIdx; i < n; i++) {
-    let sumNum = 0;
-    let sumDen = 0;
-    let valid = true;
-    for (let j = i - (slowing - 1); j <= i; j++) {
-      const num = numerators[j];
-      const den = denominators[j];
-      if (num === null || den === null) {
-        valid = false;
-        break;
-      }
-      sumNum += num;
-      sumDen += den;
-    }
-    if (!valid) continue;
-    const rawK = sumDen > 0 ? (sumNum / sumDen) * 100 : 50;
-    kValues[i] = Math.max(0, Math.min(100, Math.round(rawK * 100) / 100));
-  }
-
-  const dValues: Array<number | null> = new Array(n).fill(null);
-  const firstDIdx = firstKIdx + (dPeriod - 1);
-  for (let i = firstDIdx; i < n; i++) {
-    let sumK = 0;
-    let valid = true;
-    for (let j = i - (dPeriod - 1); j <= i; j++) {
-      const k = kValues[j];
-      if (k === null) {
-        valid = false;
-        break;
-      }
-      sumK += k;
-    }
-    if (!valid) continue;
-    dValues[i] = Math.round((sumK / dPeriod) * 100) / 100;
+    const denom = highestHigh - lowestLow;
+    const rawWpr = denom > 0 ? -100 * ((highestHigh - rawBars[i].close) / denom) : -50;
+    wprValues[i] = Math.max(-100, Math.min(0, Math.round(rawWpr * 100) / 100));
   }
 
   let currentSide: StochSide | null = options?.initialSide ?? null;
@@ -152,35 +114,34 @@ export function detectStochOnBars(
 
   for (let i = 0; i < n; i++) {
     const bar = rawBars[i];
-    const stochK = kValues[i];
-    const stochD = dValues[i];
+    const wprVal = wprValues[i];
     const ma20 = maValues[i];
     const isOpenFormingBar = excludeLastBar && i === n - 1;
 
     let stochSwitchSide: StochSide | null = null;
     let stochSignal: StochSignalType | null = null;
 
-    if (!isOpenFormingBar && stochK !== null) {
-      if (stochK > upperLevel && currentSide !== 'OVER_80') {
+    if (!isOpenFormingBar && wprVal !== null) {
+      if (wprVal > upperLevel && currentSide !== 'OVER_80') {
         stochSwitchSide = 'OVER_80';
         stochSignal = 'SELL';
         currentSide = 'OVER_80';
         lastSwitchInfo = {
           side: 'OVER_80',
           signal: 'SELL',
-          stochK,
+          stochK: wprVal,
           price: bar.close,
           timeLabel: bar.timeLabel,
           timestampIso: bar.timestampIso,
         };
-      } else if (stochK < lowerLevel && currentSide !== 'UNDER_20') {
+      } else if (wprVal < lowerLevel && currentSide !== 'UNDER_20') {
         stochSwitchSide = 'UNDER_20';
         stochSignal = 'BUY';
         currentSide = 'UNDER_20';
         lastSwitchInfo = {
           side: 'UNDER_20',
           signal: 'BUY',
-          stochK,
+          stochK: wprVal,
           price: bar.close,
           timeLabel: bar.timeLabel,
           timestampIso: bar.timestampIso,
@@ -191,8 +152,8 @@ export function detectStochOnBars(
     bars.push({
       ...bar,
       index: i,
-      stochK,
-      stochD,
+      stochK: wprVal,
+      stochD: null,
       ma20,
       stochSwitchSide,
       stochSignal,
