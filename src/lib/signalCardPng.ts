@@ -13,7 +13,7 @@ export interface SignalCardParams {
   isTest?: boolean;
 }
 
-const THAI_FONT_FAMILY = 'Noto Looped Thai, Noto Sans Thai, sans-serif';
+const THAI_FONT_FAMILY = 'Noto Sans Thai, sans-serif';
 const LATIN_FONT_FAMILY = 'Noto Sans, DejaVu Sans, sans-serif';
 
 let cachedFontFiles: string[] | null = null;
@@ -23,14 +23,10 @@ function getFontFiles(): string[] {
   if (cachedFontFiles !== null) return cachedFontFiles;
 
   const candidates = [
-    path.resolve(process.cwd(), 'server-assets/fonts/NotoLoopedThai-Regular.ttf'),
-    path.resolve(process.cwd(), 'server-assets/fonts/NotoLoopedThai-Bold.ttf'),
     path.resolve(process.cwd(), 'server-assets/fonts/NotoSansThai-Regular.ttf'),
     path.resolve(process.cwd(), 'server-assets/fonts/NotoSansThai-Bold.ttf'),
     path.resolve(process.cwd(), 'server-assets/fonts/NotoSans-Regular.ttf'),
     path.resolve(process.cwd(), 'server-assets/fonts/NotoSans-Bold.ttf'),
-    '/usr/share/fonts/truetype/noto/NotoLoopedThai-Regular.ttf',
-    '/usr/share/fonts/truetype/noto/NotoLoopedThai-Bold.ttf',
     '/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf',
     '/usr/share/fonts/truetype/noto/NotoSansThai-Bold.ttf',
     '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf',
@@ -64,9 +60,15 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
+function normalizeThaiSaraAm(text: string): string {
+  // Decompose tone-mark + sara am (\u0E48-\u0E4B + \u0E33) into nikhahit + tone-mark + sara aa
+  // so rustybuzz/resvg positions Thai tone marks cleanly above nikhahit without collision
+  return text.replace(/([\u0E48-\u0E4B])\u0E33/g, '\u0E4D$1\u0E32');
+}
+
 function renderMixedRuns(text: string, weight: 400 | 700 = 400): string {
-  // Split into contiguous Thai vs non-Thai runs so resvg resolves exact Regular/Bold weights for both scripts
-  const tokens = text.match(/[\u0E00-\u0E7F]+|[^\u0E00-\u0E7F]+/g) || [];
+  const shaped = normalizeThaiSaraAm(text);
+  const tokens = shaped.match(/[\u0E00-\u0E7F]+|[^\u0E00-\u0E7F]+/g) || [];
   return tokens
     .map((chunk) => {
       const isThai = /[\u0E00-\u0E7F]/.test(chunk);
@@ -113,10 +115,8 @@ function renderAssetLogoDefsAndGroup(
         <circle cx="0" cy="0" r="91" fill="url(#btcGrad_${uid})" stroke="#fde68a" stroke-width="2.5" stroke-opacity="0.72" />
         <circle cx="0" cy="0" r="80" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-opacity="0.22" />
         <g transform="rotate(11)">
-          <!-- Vertical double stems centered cleanly behind B -->
           <rect x="-14" y="-56" width="11" height="112" rx="3" fill="#ffffff" />
           <rect x="6" y="-56" width="11" height="112" rx="3" fill="#ffffff" />
-          <!-- Bold Bitcoin B body -->
           <path d="M -29 -39 L 13 -39 C 31 -39 42 -29 42 -16 C 42 -6 35 1 25 3.5 C 38 6.5 46 15 46 28 C 46 43 33 53 14 53 L -29 53 L -29 39 L -20 39 L -20 -25 L -29 -25 Z M -5 -24 L -5 -3 L 10 -3 C 20 -3 25 -7 25 -13.5 C 25 -20 20 -24 10 -24 Z M -5 10 L -5 38 L 13 38 C 24 38 29 33 29 24 C 29 15 24 10 13 10 Z" fill="#ffffff" />
         </g>
       </g>
@@ -154,7 +154,6 @@ function renderAssetLogoDefsAndGroup(
         <circle cx="0" cy="0" r="100" fill="url(#xauRim_${uid})" />
         <circle cx="0" cy="0" r="91" fill="url(#xauBg_${uid})" stroke="#fef08a" stroke-width="2.5" stroke-opacity="0.82" />
         <circle cx="0" cy="0" r="82" fill="#231405" fill-opacity="0.38" stroke="#fde047" stroke-width="1.5" stroke-opacity="0.45" />
-        <!-- Stacked Gold Bullion Bars -->
         <polygon points="-58,28 -44,6 -2,6 -12,28" fill="url(#goldBarTop_${uid})" stroke="#fef9c3" stroke-width="1.2" />
         <polygon points="-58,28 -12,28 -12,42 -58,42" fill="url(#goldBarSide_${uid})" />
         <polygon points="-2,28 12,6 54,6 44,28" fill="url(#goldBarTop_${uid})" stroke="#fef9c3" stroke-width="1.2" />
@@ -163,7 +162,6 @@ function renderAssetLogoDefsAndGroup(
         <polygon points="-32,-2 -18,-26 28,-26 18,-2" fill="url(#goldBarTop_${uid})" stroke="#ffffff" stroke-width="1.5" />
         <polygon points="-32,-2 18,-2 18,12 -32,12" fill="url(#goldBarSide_${uid})" />
         <polygon points="18,-2 28,-26 28,-12 18,12" fill="#92400e" />
-        <!-- Crisp Bold GOLD / XAUUSD text -->
         <text x="0" y="-44" text-anchor="middle" font-family="${LATIN_FONT_FAMILY}" font-size="22" font-weight="700" fill="#fef9c3" letter-spacing="2">GOLD</text>
         <text x="0" y="69" text-anchor="middle" font-family="${LATIN_FONT_FAMILY}" font-size="22" font-weight="700" fill="#fef08a" letter-spacing="1.2">XAUUSD</text>
       </g>
@@ -196,7 +194,6 @@ function renderAssetLogoDefsAndGroup(
       <circle cx="0" cy="0" r="91" fill="url(#usBg_${uid})" stroke="#7dd3fc" stroke-width="2.5" stroke-opacity="0.78" />
       <circle cx="0" cy="0" r="82" fill="none" stroke="#38bdf8" stroke-width="1.4" stroke-opacity="0.35" />
 
-      <!-- US Stars & Stripes crest pill -->
       <rect x="-46" y="-61" width="92" height="16" rx="8" fill="#0b1f4d" stroke="#60a5fa" stroke-width="1.2" />
       <rect x="-44" y="-59" width="32" height="12" rx="6" fill="#1d4ed8" />
       <circle cx="-35" cy="-53" r="2" fill="#ffffff" />
@@ -206,10 +203,8 @@ function renderAssetLogoDefsAndGroup(
       <rect x="-8" y="-53" width="48" height="3.2" rx="1.5" fill="#ffffff" />
       <rect x="-8" y="-48" width="48" height="3.2" rx="1.5" fill="#ef4444" />
 
-      <!-- Bold US100 Centerpiece -->
       <text x="0" y="13" text-anchor="middle" font-family="${LATIN_FONT_FAMILY}" font-size="43" font-weight="700" fill="#ffffff" letter-spacing="-0.5">US100</text>
 
-      <!-- Bullish Nasdaq-style momentum line below -->
       <polyline points="-54,48 -24,38 -2,45 38,24" fill="none" stroke="url(#usWave_${uid})" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
       <polygon points="33,17 50,18 42,33" fill="#22d3ee" />
       <text x="0" y="70" text-anchor="middle" font-family="${LATIN_FONT_FAMILY}" font-size="15.5" font-weight="700" fill="#93c5fd" letter-spacing="2.2">NASDAQ</text>
@@ -319,26 +314,20 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
     ${logoDefs}
   </defs>
 
-  <!-- Card background -->
   <rect x="0" y="0" width="${width}" height="${height}" fill="url(#cardBg_${uid})" />
   <rect x="1.5" y="1.5" width="${width - 3}" height="${height - 3}" rx="18" fill="none" stroke="#33475c" stroke-width="2" stroke-opacity="0.55" />
 
-  <!-- Top Status Sphere -->
   <circle cx="64" cy="64" r="21" fill="url(#dotGrad_${uid})" />
   <ellipse cx="58" cy="56" rx="7" ry="4.5" fill="#ffffff" fill-opacity="0.32" transform="rotate(-25 58 56)" />
 
-  <!-- Header Title -->
   <text x="104" y="77" font-size="37" fill="#ffffff">${renderMixedRuns(headerText, 700)}</text>
 
-  <!-- White Underline matching screenshot -->
-  <line x1="44" y1="112" x2="545" y2="112" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" />
+  <line x1="44" y1="112" x2="532" y2="112" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" />
 
-  <!-- Clean 3 Body Lines -->
   <text x="44" y="180" font-size="28.5" fill="#f1f5f9">${renderMixedRuns(conditionText, 400)}</text>
   <text x="44" y="242" font-size="28.5" fill="#f1f5f9">${renderMixedRuns(valueText, 400)}</text>
   <text x="44" y="304" font-size="28.5" fill="#f1f5f9">${renderMixedRuns(timeLineText, 400)}</text>
 
-  <!-- Prominent Bottom-Right Asset Logo -->
   ${logoGroup}
 </svg>`;
 
@@ -347,7 +336,7 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
     font: {
       fontFiles: getFontFiles(),
       loadSystemFonts: false,
-      defaultFontFamily: 'Noto Looped Thai',
+      defaultFontFamily: 'Noto Sans Thai',
     },
   });
   return resvg.render().asPng();
