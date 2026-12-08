@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import type webpushTypes from 'web-push';
+import { renderAssetLogoPng, renderSignalCardPng } from './src/lib/signalCardPng';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof webpushTypes;
@@ -3552,19 +3553,14 @@ function formatTelegramSignalMessage(params: {
       typeof params.stochK === 'number' && Number.isFinite(params.stochK)
         ? params.stochK.toFixed(2)
         : '-';
-    const priceText =
-      typeof params.price === 'number' && Number.isFinite(params.price) && params.price > 0
-        ? params.price.toFixed(2)
-        : '-';
+    const simTag = params.mode === 'sim' ? '[จำลอง] ' : '';
 
     return [
-      `<b>${header}  ·  ${escapeTelegramHtml(params.symbol)}</b>`,
+      `<b>${simTag}${header}  ·  ${escapeTelegramHtml(params.symbol)}</b>`,
       '──────────────',
       escapeTelegramHtml(conditionLine),
       `ค่า WPR(14): ${escapeTelegramHtml(wprText)}`,
-      `ราคาปิดแท่ง M5: ${escapeTelegramHtml(priceText)}`,
-      `โหมด: ${escapeTelegramHtml(modeLabel)}`,
-      `เวลาปิดแท่ง: ${escapeTelegramHtml(timeText)} น.`,
+      `เวลาปิดแท่ง : ${escapeTelegramHtml(timeText)} น.`,
     ].join('\n');
   }
 
@@ -3776,11 +3772,135 @@ async function sendTelegramPush(
   }
 }
 
+async function sendTelegramPhotoCard(
+  botToken: string,
+  chatId: string,
+  cardParams: {
+    symbol: string;
+    signal: 'BUY' | 'SELL';
+    stochK: number | null;
+    timestampIso?: string;
+    mode?: 'live' | 'sim';
+    isTest?: boolean;
+  },
+  fallbackHtml: string,
+  options?: { dedupeKey?: string; dedupeWindowMs?: number }
+): Promise<{
+  ok: boolean;
+  deduplicated?: boolean;
+  error?: string;
+  botUrl?: string;
+  botUsername?: string;
+}> {
+  const token = sanitizeTelegramToken(botToken);
+  const chat = chatId.trim();
+  if (!token || !chat) {
+    return { ok: false, error: 'กรุณากรอก Bot Token และ Chat ID ของ Telegram' };
+  }
+
+  if (!/^-?\d+$/.test(chat) && !chat.startsWith('@')) {
+    const info = await fetchTelegramBotInfo(token);
+    return {
+      ok: false,
+      botUrl: info.botUrl,
+      botUsername: info.username,
+      error: `Chat ID "${chat}" ไม่ใช่ตัวเลขบัญชีผู้ใช้ (Chat ID ต้องเป็นตัวเลข เช่น 123456789) — กรุณาเปิดแชทบอทใน Telegram กด Start แล้วกดปุ่ม "ดึง Chat ID อัตโนมัติ"`,
+    };
+  }
+
+  const dedupeWindowMs = options?.dedupeWindowMs ?? 0;
+  let signalFingerprint: string | null = null;
+  let bodyFingerprint: string | null = null;
+  if (dedupeWindowMs > 0) {
+    const textHash = crypto.createHash('sha256').update(fallbackHtml).digest('hex');
+    const rawKey = options?.dedupeKey
+      ? `${chat}|${options.dedupeKey}`
+      : `${chat}|${textHash}`;
+    const bodyKey = `${chat}|text|${textHash}`;
+    const now = Date.now();
+    for (const [k, exp] of recentTelegramSignalCache.entries()) {
+      if (exp <= now) recentTelegramSignalCache.delete(k);
+    }
+    const existingExp = recentTelegramSignalCache.get(rawKey);
+    const existingBodyExp = recentTelegramSignalCache.get(bodyKey);
+    if ((existingExp && existingExp > now) || (existingBodyExp && existingBodyExp > now)) {
+      return { ok: true, deduplicated: true };
+    }
+    signalFingerprint = rawKey;
+    bodyFingerprint = bodyKey;
+    recentTelegramSignalCache.set(rawKey, now + dedupeWindowMs);
+    recentTelegramSignalCache.set(bodyKey, now + Math.min(dedupeWindowMs, 60_000));
+  }
+
+  try {
+    const pngBuffer = renderSignalCardPng(cardParams);
+    const timeDate = cardParams.timestampIso ? new Date(cardParams.timestampIso) : new Date();
+    const timeText = Number.isNaN(timeDate.getTime())
+      ? '--:--'
+      : timeDate.toLocaleTimeString('th-TH', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+          timeZone: 'Asia/Bangkok',
+        });
+    const prefix = cardParams.isTest ? '[ทดสอบ] ' : cardParams.mode === 'sim' ? '[จำลอง] ' : '';
+    const badge = cardParams.signal === 'SELL' ? '🔴' : '🟢';
+    const dirTxt = cardParams.signal === 'SELL' ? 'ปิดต่ำกว่า -50' : 'ปิดสูงกว่า -50';
+    const wprTxt =
+      typeof cardParams.stochK === 'number' && Number.isFinite(cardParams.stochK)
+        ? cardParams.stochK.toFixed(2)
+        : '-';
+    const caption = `${prefix}${badge} WPR(14) ${dirTxt} · ${cardParams.symbol} | ค่า ${wprTxt} | ${timeText} น.`;
+
+    const form = new FormData();
+    form.append('chat_id', chat);
+    form.append('caption', caption);
+    form.append('photo', new Blob([new Uint8Array(pngBuffer)], { type: 'image/png' }), `${cardParams.symbol}-signal.png`);
+
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.ok) {
+      return { ok: true };
+    }
+
+    const errBody = (await res.json().catch(() => ({}))) as { description?: string };
+    const rawDesc = errBody.description || `Telegram HTTP ${res.status}`;
+    if (
+      res.status === 401 ||
+      rawDesc.toLowerCase().includes('chat not found') ||
+      rawDesc.toLowerCase().includes('blocked')
+    ) {
+      if (signalFingerprint) recentTelegramSignalCache.delete(signalFingerprint);
+      if (bodyFingerprint) recentTelegramSignalCache.delete(bodyFingerprint);
+      const info = await fetchTelegramBotInfo(token);
+      return {
+        ok: false,
+        botUrl: info.botUrl,
+        botUsername: info.username,
+        error:
+          res.status === 401
+            ? 'Bot Token ไม่ถูกต้อง กรุณาคัดลอก Token จาก @BotFather ใหม่อีกครั้ง'
+            : rawDesc,
+      };
+    }
+  } catch {
+    // Fall back to sendTelegramPush text below
+  }
+
+  if (signalFingerprint) recentTelegramSignalCache.delete(signalFingerprint);
+  if (bodyFingerprint) recentTelegramSignalCache.delete(bodyFingerprint);
+  return sendTelegramPush(token, chat, fallbackHtml, 'HTML', options);
+}
+
 async function broadcastWebPush(payload: {
   title: string;
   body: string;
   tag: string;
   url: string;
+  icon?: string;
 }): Promise<number> {
   if (persisted.subscriptions.length === 0) return 0;
 
@@ -3982,6 +4102,7 @@ async function runBackgroundMonitorCycle() {
                 body,
                 tag: `wpr50-${sym}-${closedBar.timestampIso}-${signal}`,
                 url: `/?tab=m5&symbol=${encodeURIComponent(sym)}`,
+                icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
               }),
               persisted.ntfyTopic
                 ? sendNtfyPush(persisted.ntfyTopic, title, body)
@@ -3994,9 +4115,16 @@ async function runBackgroundMonitorCycle() {
               (persisted.telegramMode === 'always' || deliveredWebPushCount === 0);
 
             const tgRes = shouldSendTelegram
-              ? await sendTelegramPush(
+              ? await sendTelegramPhotoCard(
                   persisted.telegramBotToken,
                   persisted.telegramChatId,
+                  {
+                    symbol: sym,
+                    signal,
+                    stochK: closedBar.stochK,
+                    timestampIso: closedBar.timestampIso,
+                    mode: 'live',
+                  },
                   formatTelegramSignalMessage({
                     symbol: sym,
                     timeframe: 'M5',
@@ -4009,7 +4137,6 @@ async function runBackgroundMonitorCycle() {
                     mode: 'live',
                     timestampIso: closedBar.timestampIso,
                   }),
-                  'HTML',
                   { dedupeKey, dedupeWindowMs: 15 * 60 * 1000 }
                 )
               : { ok: false, error: undefined };
@@ -4510,6 +4637,19 @@ async function startServer() {
     });
   });
 
+  app.get('/api/assets/logo/:symbolFile', (req, res) => {
+    const rawParam = String(req.params.symbolFile || 'US100.png').replace(/\.png$/i, '').toUpperCase();
+    const sym: TradingSymbol = rawParam in YAHOO_SYMBOL_MAP ? (rawParam as TradingSymbol) : 'US100';
+    try {
+      const png = renderAssetLogoPng(sym, 256);
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(png);
+    } catch {
+      res.status(500).end();
+    }
+  });
+
   app.get('/api/push/vapid-public-key', (_req, res) => {
     res.json({ publicKey: persisted.vapidKeys.publicKey });
   });
@@ -4875,21 +5015,33 @@ async function startServer() {
     persisted.telegramChatId = chatId;
     syncPersistence();
 
-    const activeSymbolsLabel = (
-      persisted.symbols.length > 0 ? persisted.symbols : DEFAULT_ALERT_SYMBOLS
-    )
-      .map((s) => `${s} (${YAHOO_SYMBOL_MAP[s].label})`)
-      .join(', ');
+    const activeSymbols =
+      persisted.symbols.length > 0 ? persisted.symbols : DEFAULT_ALERT_SYMBOLS;
+    const sampleSym = activeSymbols[0] || 'US100';
+    const sampleIso = new Date().toISOString();
 
-    const tgRes = await sendTelegramPush(
+    const tgRes = await sendTelegramPhotoCard(
       token,
       chatId,
-      [
-        '✅ ทดสอบระบบแจ้งเตือน WPR(14) M5 (-50 Crossover)',
-        '──────────────',
-        'สถานะ: เชื่อมต่อ Telegram สำเร็จ (M15 CISD ปิดแจ้งเตือนแล้ว)',
-        `สินทรัพย์ที่เฝ้าดู: ${activeSymbolsLabel}`,
-      ].join('\n')
+      {
+        symbol: sampleSym,
+        signal: 'SELL',
+        stochK: -52.57,
+        timestampIso: sampleIso,
+        mode: 'live',
+        isTest: true,
+      },
+      formatTelegramSignalMessage({
+        symbol: sampleSym,
+        timeframe: 'M5',
+        strategy: 'STOCH',
+        signal: 'SELL',
+        aoPrev: 0,
+        aoCurr: 0,
+        stochK: -52.57,
+        mode: 'live',
+        timestampIso: sampleIso,
+      })
     );
     if (!tgRes.ok) {
       res.status(502).json({
@@ -5051,6 +5203,7 @@ async function startServer() {
           strategy === 'STOCH'
             ? `/?tab=m5&symbol=${encodeURIComponent(symbol)}`
             : `/?symbol=${encodeURIComponent(symbol)}`,
+        icon: `/api/assets/logo/${encodeURIComponent(symbol)}.png`,
       }),
       persisted.ntfyTopic
         ? sendNtfyPush(persisted.ntfyTopic, pushTitle, pushBody)
@@ -5081,15 +5234,31 @@ async function startServer() {
       : '';
 
     const tgRes = shouldSendTelegram
-      ? await sendTelegramPush(
-          persisted.telegramBotToken,
-          persisted.telegramChatId,
-          text,
-          'HTML',
-          mode === 'live'
-            ? { dedupeKey: canonicalLiveKey, dedupeWindowMs: 15 * 60 * 1000 }
-            : undefined
-        )
+      ? strategy === 'STOCH'
+        ? await sendTelegramPhotoCard(
+            persisted.telegramBotToken,
+            persisted.telegramChatId,
+            {
+              symbol,
+              signal,
+              stochK,
+              timestampIso,
+              mode,
+            },
+            text,
+            mode === 'live'
+              ? { dedupeKey: canonicalLiveKey, dedupeWindowMs: 15 * 60 * 1000 }
+              : undefined
+          )
+        : await sendTelegramPush(
+            persisted.telegramBotToken,
+            persisted.telegramChatId,
+            text,
+            'HTML',
+            mode === 'live'
+              ? { dedupeKey: canonicalLiveKey, dedupeWindowMs: 15 * 60 * 1000 }
+              : undefined
+          )
       : { ok: false, error: undefined };
 
     const canonicalEventId =
