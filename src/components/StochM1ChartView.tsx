@@ -2405,15 +2405,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   </>
                 )}
 
-                {/* Forming (Unclosed) Tip Segment stays teal until bar closes */}
+                {/* Forming (Unclosed) Tip Segment stays #b569c2 until bar closes */}
                 {wprClosedAndForming.formingSegment && (
                   <line
                     x1={wprClosedAndForming.formingSegment.x1}
                     y1={wprClosedAndForming.formingSegment.y1}
                     x2={wprClosedAndForming.formingSegment.x2}
                     y2={wprClosedAndForming.formingSegment.y2}
-                    stroke="#00b49d"
-                    strokeWidth="2.4"
+                    stroke="#b569c2"
+                    strokeWidth="2.5"
                     strokeLinecap="round"
                   />
                 )}
