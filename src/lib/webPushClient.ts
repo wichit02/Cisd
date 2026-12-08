@@ -99,18 +99,20 @@ export async function showLocalMobileNotification(payload: {
   body: string;
   tag?: string;
   url?: string;
+  icon?: string;
   renotify?: boolean;
 }): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
 
+  const iconUrl = payload.icon || '/pwa-192x192.png';
   const options: NotificationOptions & {
     renotify?: boolean;
     vibrate?: number[];
     data?: { url: string };
   } = {
     body: payload.body,
-    icon: '/pwa-192x192.png',
+    icon: iconUrl,
     badge: '/pwa-192x192.png',
     tag: payload.tag || `signal-${Date.now()}`,
     renotify: payload.renotify ?? true,
@@ -137,7 +139,7 @@ export async function showLocalMobileNotification(payload: {
   try {
     new Notification(payload.title, {
       body: payload.body,
-      icon: '/pwa-192x192.png',
+      icon: iconUrl,
       tag: options.tag,
     });
     return true;
@@ -266,6 +268,7 @@ export async function dispatchMobileSignalNotification(params: {
       body,
       tag: canonicalTag,
       url,
+      icon: `/api/assets/logo/${encodeURIComponent(params.symbol)}.png`,
       renotify: params.mode === 'sim',
     });
   }

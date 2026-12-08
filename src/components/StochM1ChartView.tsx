@@ -1818,70 +1818,91 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         <div
           className={`${
             isCombinedBottom ? 'order-2 ' : ''
-          }flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs shadow-xs ${
+          }relative rounded-2xl border px-4 py-3.5 text-xs shadow-sm ${
             alertToast.side === 'ABOVE_50'
-              ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/45 text-emerald-950 dark:text-emerald-100'
-              : 'border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/45 text-rose-950 dark:text-rose-100'
+              ? 'border-emerald-500/35 bg-[#1b2836] text-slate-100'
+              : 'border-rose-500/35 bg-[#1b2836] text-slate-100'
           }`}
         >
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 font-semibold text-[13px]">
-              {alertToast.side === 'ABOVE_50' ? (
-                <ArrowUpRight className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-              ) : (
-                <ArrowDownRight className="h-4 w-4 text-rose-700 dark:text-rose-400" />
-              )}
-              <span>
-                {alertToast.mode === 'sim' ? '[จำลอง] ' : '[กราฟจริง] '}
-                {symbol} ·{' '}
-                {alertToast.side === 'ABOVE_50'
-                  ? '🟢 WPR(14) ปิดสูงกว่า -50 (BUY)'
-                  : '🔴 WPR(14) ปิดต่ำกว่า -50 (SELL)'}{' '}
-                · M5 WPR(14) {alertToast.stochK.toFixed(2)} · ปิด{' '}
-                {alertToast.price.toFixed(spec.digits)}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-[11px]">
-              <span className="inline-flex items-center gap-1">
-                {alertToast.telegramDelivered ? (
-                  <>
-                    <CheckCircle2 className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-                    <span className="text-sky-800 dark:text-sky-300 font-medium">
-                      ส่งเข้า Telegram (8217822307) แล้ว
-                    </span>
-                  </>
-                ) : alertToast.telegramMissingToken ? (
-                  <button
-                    type="button"
-                    onClick={onGoToTelegram}
-                    className="inline-flex items-center gap-1 font-semibold text-rose-700 dark:text-rose-400 underline"
-                  >
-                    <AlertCircle className="h-3.5 w-3.5" />
-                    ยังไม่ได้ใส่ Bot Token (คลิกเพื่อตั้งค่า Telegram)
-                  </button>
-                ) : (
-                  <span className="text-slate-600 dark:text-slate-400">
-                    {alertToast.telegramError || 'กำลังส่งเข้า Telegram...'}
-                  </span>
-                )}
-              </span>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
-                <Smartphone className="h-3.5 w-3.5" />
-                {alertToast.mobileDelivered
-                  ? 'เด้งแจ้งเตือนมือถือแล้ว'
-                  : 'เสียงเตือน 10 วิทำงานแล้ว'}
-              </span>
-            </div>
-          </div>
           <button
             type="button"
             onClick={() => setAlertToast(null)}
             aria-label="ปิดการแจ้งเตือน"
-            className="rounded p-1 text-slate-500 dark:text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 hover:text-slate-800 dark:hover:text-slate-100"
+            className="absolute right-2.5 top-2.5 rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
+
+          <div className="flex items-end justify-between gap-4 pr-6">
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="inline-flex flex-wrap items-center gap-2 border-b-2 border-white pb-1.5 font-bold text-[14px] text-white">
+                <span
+                  className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full shadow-xs ${
+                    alertToast.side === 'ABOVE_50'
+                      ? 'bg-emerald-500 shadow-emerald-500/50'
+                      : 'bg-rose-500 shadow-rose-500/50'
+                  }`}
+                />
+                <span>
+                  {alertToast.mode === 'sim' ? '[จำลอง] ' : ''}
+                  {alertToast.side === 'ABOVE_50'
+                    ? 'WPR(14) ปิดสูงกว่า -50'
+                    : 'WPR(14) ปิดต่ำกว่า -50'}{' '}
+                  · {symbol}
+                </span>
+              </div>
+
+              <div className="space-y-0.5 text-[12.5px] leading-snug text-slate-100">
+                <div>
+                  เงื่อนไข (M5):{' '}
+                  {alertToast.side === 'ABOVE_50'
+                    ? 'แท่งปิดย้อนขึ้นสูงกว่า -50 (BUY)'
+                    : 'แท่งปิดลงมาต่ำกว่า -50 (SELL)'}
+                </div>
+                <div>ค่า WPR(14): {alertToast.stochK.toFixed(2)}</div>
+                <div>เวลาปิดแท่ง : {alertToast.timeLabel} น.</div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-0.5 text-[11px]">
+                <span className="inline-flex items-center gap-1">
+                  {alertToast.telegramDelivered ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-sky-400" />
+                      <span className="font-medium text-sky-300">
+                        ส่งเข้า Telegram (8217822307) แล้ว
+                      </span>
+                    </>
+                  ) : alertToast.telegramMissingToken ? (
+                    <button
+                      type="button"
+                      onClick={onGoToTelegram}
+                      className="inline-flex items-center gap-1 font-semibold text-rose-400 underline"
+                    >
+                      <AlertCircle className="h-3.5 w-3.5" />
+                      ยังไม่ได้ใส่ Bot Token (คลิกเพื่อตั้งค่า Telegram)
+                    </button>
+                  ) : (
+                    <span className="text-slate-400">
+                      {alertToast.telegramError || 'กำลังส่งเข้า Telegram...'}
+                    </span>
+                  )}
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className="inline-flex items-center gap-1 text-slate-300">
+                  <Smartphone className="h-3.5 w-3.5" />
+                  {alertToast.mobileDelivered
+                    ? 'เด้งแจ้งเตือนมือถือแล้ว'
+                    : 'เสียงเตือน 10 วิทำงานแล้ว'}
+                </span>
+              </div>
+            </div>
+
+            <img
+              src={`/api/assets/logo/${encodeURIComponent(symbol)}.png`}
+              alt={symbol}
+              className="h-16 w-16 shrink-0 rounded-full object-contain drop-shadow-md sm:h-20 sm:w-20"
+            />
+          </div>
         </div>
       )}
 
