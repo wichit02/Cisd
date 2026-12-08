@@ -3986,7 +3986,7 @@ async function runBackgroundMonitorCycle() {
       cfdStreamBySymbol[s].barsM5.size < 14 &&
       cfdStreamBySymbol[s].barsM1.size < 70
   );
-  if (waitingForColdStream && Date.now() - monitorRuntime.serverBootMs < 10000) {
+  if (waitingForColdStream && Date.now() - monitorRuntime.serverBootMs < 6000) {
     return;
   }
   monitorRuntime.isRunningCycle = true;
@@ -3994,14 +3994,15 @@ async function runBackgroundMonitorCycle() {
   monitorRuntime.lastCheckedAt = new Date().toISOString();
 
   try {
-    for (const sym of activeSymbols) {
-      const symState = getOrCreateT01State(sym);
+    await Promise.all(
+      activeSymbols.map(async (sym) => {
+        const symState = getOrCreateT01State(sym);
 
-      // Williams' Percent Range WPR(14) on M5 (closed-bar -50 crossover alerting; M15 CISD alerts disabled)
-      try {
-        const stochFeed = await getLiveStochM1Feed(sym);
-        const stochBars = stochFeed.bars;
-        if (stochBars.length >= 15) {
+        // Williams' Percent Range WPR(14) on M5 (closed-bar -50 crossover alerting; M15 CISD alerts disabled)
+        try {
+          const stochFeed = await getLiveStochM1Feed(sym);
+          const stochBars = stochFeed.bars;
+          if (stochBars.length < 15) return;
           const SEED_VERSION = 'M5_WPR14_V8';
           // One-time historical replay on cold boot so past -50 crossovers never fire historical alerts
           if (symState.t01SeededHistoryForBiasIso !== SEED_VERSION) {
@@ -4011,10 +4012,10 @@ async function runBackgroundMonitorCycle() {
               const b = stochBars[i];
               if (b.stochK === null) continue;
               const bCloseMs = new Date(b.timestampIso).getTime() + 5 * 60000;
-              // Only leave latest closed bar unseeded if it just closed around/after boot and is still eligible for evaluation
+              // Only leave latest closed bar unseeded if it closed after (or within 5s of) server boot
               if (
                 i === stochBars.length - 2 &&
-                bCloseMs >= monitorRuntime.serverBootMs - 90_000 &&
+                bCloseMs >= monitorRuntime.serverBootMs - 5_000 &&
                 Date.now() - bCloseMs <= 6 * 60_000
               ) {
                 continue;
@@ -4050,9 +4051,9 @@ async function runBackgroundMonitorCycle() {
             const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
             if (
               feedRelMinutes > 12 ||
-              closeAgeMinutes < -0.5 ||
+              closeAgeMinutes < -0.05 ||
               closeAgeMinutes > 6.0 ||
-              barCloseMs < monitorRuntime.serverBootMs - 90_000
+              barCloseMs < monitorRuntime.serverBootMs - 5_000
             ) {
               continue;
             }
@@ -4139,50 +4140,65 @@ async function runBackgroundMonitorCycle() {
                 : 'ย้อนขึ้นปิดสูงกว่า -50 (BUY)'
             } (${closedBar.stochK.toFixed(2)}) | ปิด ${closedBar.close.toFixed(2)}`;
 
-            const [deliveredWebPushCount, deliveredToNtfy] = await Promise.all([
-              broadcastWebPush({
-                title,
-                body,
-                tag: `wpr50-${sym}-${closedBar.timestampIso}-${signal}`,
-                url: `/?tab=m5&symbol=${encodeURIComponent(sym)}`,
-                icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
-              }),
-              persisted.ntfyTopic
-                ? sendNtfyPush(persisted.ntfyTopic, title, body)
-                : Promise.resolve(false),
-            ]);
-
-            const shouldSendTelegram =
+            const canSendTelegram =
               persisted.telegramSenderEnabled &&
-              Boolean(persisted.telegramBotToken && persisted.telegramChatId) &&
-              (persisted.telegramMode === 'always' || deliveredWebPushCount === 0);
+              Boolean(persisted.telegramBotToken && persisted.telegramChatId);
 
-            const tgRes = shouldSendTelegram
-              ? await sendTelegramPhotoCard(
-                  persisted.telegramBotToken,
-                  persisted.telegramChatId,
-                  {
-                    symbol: sym,
-                    signal,
-                    stochK: closedBar.stochK,
-                    timestampIso: closedBar.timestampIso,
-                    mode: 'live',
-                  },
-                  formatTelegramSignalMessage({
-                    symbol: sym,
-                    timeframe: 'M5',
-                    strategy: 'STOCH',
-                    signal,
-                    aoPrev: 0,
-                    aoCurr: 0,
-                    price: closedBar.close,
-                    stochK: closedBar.stochK,
-                    mode: 'live',
-                    timestampIso: closedBar.timestampIso,
-                  }),
-                  { dedupeKey, dedupeWindowMs: 15 * 60 * 1000 }
-                )
-              : { ok: false, error: undefined };
+            const sendTelegramLogoCard = () =>
+              sendTelegramPhotoCard(
+                persisted.telegramBotToken,
+                persisted.telegramChatId,
+                {
+                  symbol: sym,
+                  signal,
+                  stochK: closedBar.stochK,
+                  timestampIso: closedBar.timestampIso,
+                  mode: 'live',
+                },
+                '',
+                { dedupeKey, dedupeWindowMs: 15 * 60 * 1000 }
+              );
+
+            let deliveredWebPushCount = 0;
+            let deliveredToNtfy = false;
+            let tgRes: { ok: boolean; error?: string } = { ok: false, error: undefined };
+
+            if (canSendTelegram && persisted.telegramMode === 'always') {
+              const [pushCount, ntfyOk, photoRes] = await Promise.all([
+                broadcastWebPush({
+                  title,
+                  body,
+                  tag: `wpr50-${sym}-${closedBar.timestampIso}-${signal}`,
+                  url: `/?tab=m5&symbol=${encodeURIComponent(sym)}`,
+                  icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
+                }),
+                persisted.ntfyTopic
+                  ? sendNtfyPush(persisted.ntfyTopic, title, body)
+                  : Promise.resolve(false),
+                sendTelegramLogoCard(),
+              ]);
+              deliveredWebPushCount = pushCount;
+              deliveredToNtfy = ntfyOk;
+              tgRes = photoRes;
+            } else {
+              const [pushCount, ntfyOk] = await Promise.all([
+                broadcastWebPush({
+                  title,
+                  body,
+                  tag: `wpr50-${sym}-${closedBar.timestampIso}-${signal}`,
+                  url: `/?tab=m5&symbol=${encodeURIComponent(sym)}`,
+                  icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
+                }),
+                persisted.ntfyTopic
+                  ? sendNtfyPush(persisted.ntfyTopic, title, body)
+                  : Promise.resolve(false),
+              ]);
+              deliveredWebPushCount = pushCount;
+              deliveredToNtfy = ntfyOk;
+              if (canSendTelegram && deliveredWebPushCount === 0) {
+                tgRes = await sendTelegramLogoCard();
+              }
+            }
 
             persisted.events.unshift({
               id: eventId,
@@ -4205,11 +4221,11 @@ async function runBackgroundMonitorCycle() {
             syncPersistence();
             scheduleGithubAutoSync('signal-event', 1000);
           }
+        } catch {
+          // Keep polling remaining symbols
         }
-      } catch {
-        // Keep polling remaining symbols
-      }
-    }
+      })
+    );
   } finally {
     monitorRuntime.isRunningCycle = false;
   }
@@ -4222,6 +4238,21 @@ setInterval(() => {
 setTimeout(() => {
   void runBackgroundMonitorCycle();
 }, 1200);
+
+setTimeout(() => {
+  try {
+    renderAssetLogoPng('US100', 192);
+    renderAssetLogoPng('XAUUSD', 192);
+    renderSignalCardPng({
+      symbol: 'US100',
+      signal: 'BUY',
+      stochK: -45,
+      mode: 'live',
+    });
+  } catch {
+    // Non-fatal warmup failure
+  }
+}, 200);
 
 function generateXmLiveBridgeEaCode(ingestUrl: string): string {
   return `//+------------------------------------------------------------------+
