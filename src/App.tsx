@@ -47,10 +47,10 @@ type ActiveSection =
   | 'deploy';
 
 const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
-  { id: 't01', label: 'กราฟ M15 + M1' },
+  { id: 't01', label: 'กราฟ M15 + M5' },
   { id: 'h4', label: 'กราฟ H4' },
   { id: 'm15', label: 'เฉพาะ M15' },
-  { id: 'm1', label: 'เฉพาะ M1' },
+  { id: 'm1', label: 'เฉพาะ M5' },
   { id: 'mtf', label: 'สถานะ H4/M15' },
   { id: 'mql5', label: 'โค้ด MQL5' },
   { id: 'android', label: 'ตั้งค่ามือถือ' },
@@ -60,14 +60,14 @@ const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
 ];
 
 const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
-  t01: 'หน้าจอรวม 2 กราฟ: ด้านบน M15 CISD · ด้านล่าง M1 + WPR(70)',
+  t01: 'หน้าจอรวม 2 กราฟ: ด้านบน M15 CISD (ดูแนวโน้ม ไม่แจ้งเตือน) · ด้านล่าง M5 + WPR(14)',
   h4: 'กราฟ US100 Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)',
-  m15: 'ตรวจสอบแท่งเทียนระบบ CISD Timeframe M15 พร้อมขีดเส้นและแจ้งเตือนทันที',
-  m1: 'กราฟ US100 Timeframe M1 พร้อม Williams\' Percent Range (70) แจ้งเตือนปิด > -20 / < -80 ครั้งเดียวต่อฝั่ง',
+  m15: 'กราฟ CISD Timeframe M15 สำหรับดูโครงสร้างและแนวรับต้าน (ปิดการแจ้งเตือนแล้ว)',
+  m1: 'กราฟ US100 Timeframe M5 พร้อม Williams\' Percent Range (14) แจ้งเตือนปิดตัดระดับ -50',
   mtf: 'สรุปสถานะล่าสุดของ CISD H4 และ M15 ดูง่าย สบายตา',
   mql5: 'ปรับแต่งเงื่อนไขและดาวน์โหลดโค้ด MQL5 พร้อมใช้งานใน MetaTrader 5',
   android: 'คู่มือตั้งค่า MetaTrader 5 บน Android และดาวน์โหลดไฟล์เสียงแจ้งเตือนความยาว 10 วินาที',
-  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ CISD (M15) และ WPR(70) (M1) อัตโนมัติ',
+  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ M5 WPR(14) ตัดระดับ -50 อัตโนมัติ',
   sheets: 'เชื่อมต่อบัญชี Google เพื่อบันทึกประวัติสัญญาณลง Google Sheets',
   deploy: 'ซิงค์โค้ดขึ้น GitHub และดาวน์โหลดแพ็กเกจสำหรับนำไปรันเฝ้ากราฟ 24 ชั่วโมงบน Server',
 };
@@ -111,7 +111,7 @@ export default function App() {
     if (view === 't01') return 't01';
     if (view === 'h4' || tf === 'H4') return 'h4';
     if (view === 'm15' || tf === 'M15') return 'm15';
-    if (view === 'm1' || tf === 'M1') return 'm1';
+    if (view === 'm5' || view === 'm1' || tf === 'M5' || tf === 'M1') return 'm1';
     if (view === 'mtf') return 'mtf';
     if (view === 'telegram') return 'telegram';
     return 't01';
@@ -474,22 +474,22 @@ export default function App() {
               <div className="min-w-0 flex-1">
                 <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl text-balance">
                   {activeSection === 't01'
-                    ? `NBG · ${selectedSymbol} (${SYMBOL_SPECS[selectedSymbol].shortLabel}) · M15 CISD + M1 WPR(70)`
+                    ? `NBG · ${selectedSymbol} (${SYMBOL_SPECS[selectedSymbol].shortLabel}) · M15 CISD + M5 WPR(14)`
                     : activeSection === 'h4'
                     ? `NBG · ${selectedSymbol} กราฟ H4 (CISD ดูอย่างเดียว ไม่แจ้งเตือน)`
                     : activeSection === 'm1'
-                    ? `NBG · ${selectedSymbol} WPR(70) M1`
+                    ? `NBG · ${selectedSymbol} WPR(14) M5`
                     : activeSection === 'mtf'
                     ? `NBG · ${selectedSymbol} สรุปสถานะ H4 & M15 CISD`
                     : activeSection === 'telegram'
                     ? 'เชื่อมต่อ Telegram แจ้งเตือน NBG'
-                    : `NBG · ${selectedSymbol} CISD Timeframe ${cisdTimeframe}`}
+                    : `NBG · ${selectedSymbol} CISD Timeframe ${cisdTimeframe} (ดูอย่างเดียว)`}
                 </h1>
                 <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
                   {activeSection === 'h4'
                     ? `กราฟ ${selectedSymbol} Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)`
                     : activeSection === 'm1'
-                    ? `กราฟ ${selectedSymbol} Timeframe M1 พร้อม Williams' Percent Range (70) แจ้งเตือนปิด > -20 / < -80 ครั้งเดียวต่อฝั่ง`
+                    ? `กราฟ ${selectedSymbol} Timeframe M5 พร้อม Williams' Percent Range (14) แจ้งเตือนปิดตัดระดับ -50 (< -50 SELL / > -50 BUY)`
                     : SECTION_DESCRIPTIONS[activeSection]}
                 </p>
               </div>
@@ -512,7 +512,7 @@ export default function App() {
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
-                      M15 + M1
+                      M15 + M5
                     </button>
                     <button
                       type="button"
@@ -545,7 +545,7 @@ export default function App() {
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
-                      WPR M1
+                      WPR M5
                     </button>
                     <button
                       type="button"
@@ -677,7 +677,7 @@ export default function App() {
                 timeframe={cisdTimeframe}
                 onChangeTimeframe={setCisdTimeframe}
                 onOpenStatusWindow={() => setActiveSection('mtf')}
-                disableAlerts={selectedSymbol !== 'US100'}
+                disableAlerts={true}
                 splitRole="combined_top"
               />
               <StochM1ChartView
@@ -739,7 +739,7 @@ export default function App() {
               timeframe={cisdTimeframe}
               onChangeTimeframe={setCisdTimeframe}
               onOpenStatusWindow={() => setActiveSection('mtf')}
-              disableAlerts={selectedSymbol !== 'US100'}
+              disableAlerts={true}
             />
           )}
 
@@ -805,7 +805,7 @@ export default function App() {
                 />
                 NBG
               </span>
-              <span>US100 · BTCUSD · XAUUSD · CISD M15 · WPR(70) M1</span>
+              <span>US100 · BTCUSD · XAUUSD · CISD M15 · WPR(14) M5</span>
             </div>
           </footer>
         )}
