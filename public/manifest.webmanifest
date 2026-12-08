@@ -2,7 +2,7 @@
   "id": "/",
   "name": "NBG",
   "short_name": "NBG",
-  "description": "NBG ระบบเฝ้ากราฟ US100, BTCUSD และ XAUUSD CISD M15 และ Stoch(15,3,3) M1 แบบ Real-Time แจ้งเตือนเข้ามือถือและ Telegram ทันที",
+  "description": "NBG ระบบเฝ้ากราฟ US100, BTCUSD และ XAUUSD CISD M15 และ Williams' Percent Range (14) M5 แบบ Real-Time แจ้งเตือนตัดระดับ -50 เข้ามือถือและ Telegram ทันที",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

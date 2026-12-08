@@ -254,7 +254,7 @@ export const MultiTimeframeStatusWindow: React.FC<
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  เปรียบเทียบโครงสร้าง CISD Timeframe H4 (ดูแนวโน้มหลัก ไม่แจ้งเตือน) กับ M15 (แจ้งเตือน + Step 1 ท่า T01)
+                  เปรียบเทียบโครงสร้าง CISD Timeframe H4 และ M15 (ดูแนวโน้มและโครงสร้างอย่างเดียว — ปิดการแจ้งเตือน CISD แล้ว)
                 </p>
               </div>
             </div>
@@ -406,17 +406,12 @@ export const MultiTimeframeStatusWindow: React.FC<
 
                     {!isWebMode && (
                       <div className="mt-2 inline-flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-400">
-                        {isH4 ? (
-                          <>
-                            <BellOff className="h-4 w-4 text-sky-600/90 dark:text-sky-400" />
-                            <span>ดูแนวโน้มหลักอย่างเดียว (ไม่แจ้งเตือน)</span>
-                          </>
-                        ) : (
-                          <>
-                            <Bell className="h-4 w-4 text-amber-600/90 dark:text-amber-400" />
-                            <span>แจ้งเตือน + Step 1 กำหนดทิศทางให้ M1</span>
-                          </>
-                        )}
+                        <BellOff className="h-4 w-4 text-sky-600/90 dark:text-sky-400" />
+                        <span>
+                          {isH4
+                            ? 'ดูแนวโน้มหลักอย่างเดียว (ไม่แจ้งเตือน)'
+                            : 'ดูแนวโน้ม M15 (ปิดแจ้งเตือน — แจ้งเตือนที่ M5 WPR 14)'}
+                        </span>
                       </div>
                     )}
                   </div>

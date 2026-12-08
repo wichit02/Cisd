@@ -1697,7 +1697,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               <span className="font-medium text-amber-700 dark:text-amber-400">{activeTimeframe} · CISD</span>
               <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
               <span className="text-slate-500 dark:text-slate-400">
-                {alertsDisabled ? 'ดูกราฟอย่างเดียว (ไม่แจ้งเตือน)' : spec.label}
+                {alertsDisabled ? 'ดูแนวโน้มอย่างเดียว (ปิดแจ้งเตือน)' : spec.label}
               </span>
             </div>
           )}
@@ -2622,10 +2622,10 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
             <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-sky-500" />
             <div>
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                หน้ากราฟ {symbol} {activeTimeframe} (ดูกราฟและแนว CISD อย่างเดียว · ไม่ส่งแจ้งเตือน)
+                หน้ากราฟ {symbol} {activeTimeframe} (ดูกราฟและแนว CISD อย่างเดียว · ปิดแจ้งเตือนแล้ว)
               </p>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                หน้านี้ปิดเสียงเตือน, Telegram และ Push Notification ทั้งหมด — ระบบเฝ้ากราฟแจ้งเตือนอัตโนมัติยังทำงานปกติที่ Timeframe M15
+                ปิดการแจ้งเตือน CISD {activeTimeframe} แล้ว — ระบบส่งเสียงเตือน, Telegram และ Push Notification เฉพาะ M5 WPR(14) ตัดระดับ -50 เท่านั้น
               </p>
             </div>
           </div>
@@ -2635,7 +2635,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               onClick={onGoToM15}
               className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-950/50 px-4 text-xs font-semibold text-blue-700 dark:text-blue-300 transition-colors hover:bg-blue-100 dark:hover:bg-blue-900/60"
             >
-              กลับไปหน้า M15 (มีแจ้งเตือน)
+              กลับหน้า M15 + M5 WPR(14)
             </button>
           )}
         </div>
@@ -2831,7 +2831,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 เนื่องจากเซิร์ฟเวอร์ภายนอกไม่สามารถล็อกอินเข้าบัญชี MT5 ของโบรกเกอร์ XM โดยตรงได้หากไม่มีเทอร์มินัล MT5 รันอยู่ — หากต้องการราคาและสเปรดตรงกับ{' '}
                 <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{spec.brokerLabel}</span> บน XM MT5 ของคุณ 100% สามารถดาวน์โหลด{' '}
                 <span className="font-mono font-medium text-slate-800 dark:text-slate-200">XM_MT5_LiveBridge_EA.mq5</span>{' '}
-                ไปติดบนกราฟ MT5 เพื่อส่งแท่ง M1, M15 และราคา Bid เข้าเว็บทุก 2 วินาที (หากไม่ได้ติด ระบบจะใช้ฟีด Forex MT5 CFD แบบ Real-Time ให้อัตโนมัติ)
+                ไปติดบนกราฟ MT5 เพื่อส่งแท่ง M5, M15 และราคา Bid เข้าเว็บทุก 2 วินาที (หากไม่ได้ติด ระบบจะใช้ฟีด Forex MT5 CFD แบบ Real-Time ให้อัตโนมัติ)
               </p>
             </div>
 
