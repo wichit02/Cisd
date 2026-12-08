@@ -1535,15 +1535,35 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return stochTopY + 12 + ((0 - clamped) / 100) * (stochH - 20);
   };
 
-  const wprPoints = useMemo(() => {
-    const pts: string[] = [];
+  const wprClosedAndForming = useMemo(() => {
+    const closedPts: string[] = [];
+    let lastClosedCoord: { x: number; y: number } | null = null;
+    let formingSegment: { x1: number; y1: number; x2: number; y2: number } | null = null;
+    const lastIdx = visibleBars.length - 1;
+
     visibleBars.forEach((b, idx) => {
       if (b.stochK === null) return;
       const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
       const y = wprToY(b.stochK);
-      pts.push(`${xCenter.toFixed(1)},${y.toFixed(1)}`);
+      if (idx < lastIdx) {
+        closedPts.push(`${xCenter.toFixed(1)},${y.toFixed(1)}`);
+        lastClosedCoord = { x: xCenter, y };
+      } else if (lastClosedCoord) {
+        formingSegment = {
+          x1: lastClosedCoord.x,
+          y1: lastClosedCoord.y,
+          x2: xCenter,
+          y2: y,
+        };
+      } else {
+        closedPts.push(`${xCenter.toFixed(1)},${y.toFixed(1)}`);
+      }
     });
-    return pts.join(' ');
+
+    return {
+      closedPoints: closedPts.join(' '),
+      formingSegment,
+    };
   }, [visibleBars, plotLeft, slotW, stochTopY, stochH]);
 
   const candlePaths = useMemo(() => {
@@ -2208,6 +2228,22 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   <clipPath id={priceClipId}>
                     <rect x={0} y={priceTopY} width={plotRight} height={priceH} />
                   </clipPath>
+                  <clipPath id={`${priceClipId}-wpr-above50`}>
+                    <rect
+                      x={0}
+                      y={stochTopY - 4}
+                      width={plotRight}
+                      height={Math.max(0, wprToY(-50) - (stochTopY - 4))}
+                    />
+                  </clipPath>
+                  <clipPath id={`${priceClipId}-wpr-below50`}>
+                    <rect
+                      x={0}
+                      y={wprToY(-50)}
+                      width={plotRight}
+                      height={Math.max(0, xAxisY - wprToY(-50) + 4)}
+                    />
+                  </clipPath>
                 </defs>
                 <rect x={0} y={0} width={svgW} height={totalH} fill="#05080f" />
 
@@ -2293,29 +2329,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   strokeWidth="1"
                 />
 
-                {/* WPR(14) Zone Shading (>-20 Rose, <-80 Emerald) */}
-                <rect
-                  x={plotLeft}
-                  y={wprToY(0)}
-                  width={totalPlotW}
-                  height={Math.max(0, wprToY(-20) - wprToY(0))}
-                  fill="#f43f5e"
-                  fillOpacity={0.11}
-                />
-                <rect
-                  x={plotLeft}
-                  y={wprToY(-80)}
-                  width={totalPlotW}
-                  height={Math.max(0, wprToY(-100) - wprToY(-80))}
-                  fill="#10b981"
-                  fillOpacity={0.11}
-                />
-
-                {/* WPR Levels: -20, -50, -80 Horizontal Dashed Lines */}
+                {/* WPR Levels: -20, -50, -80 Uniform Gray Dashed Lines */}
                 {[-20, -50, -80].map((level) => {
                   const yLvl = wprToY(level);
-                  const lvlColor =
-                    level === -20 ? '#fb7185' : level === -50 ? '#cbd5e1' : '#22c55e';
                   return (
                     <line
                       key={`wpr-lvl-${level}`}
@@ -2323,63 +2339,52 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       y1={yLvl}
                       x2={plotRight}
                       y2={yLvl}
-                      stroke={lvlColor}
-                      strokeWidth={level === -50 ? '1.4' : '1.2'}
-                      strokeDasharray={level === -50 ? '5 4' : '4 4'}
-                      opacity={level === -50 ? 0.9 : 0.8}
+                      stroke="#cbd5e1"
+                      strokeWidth="1.35"
+                      strokeDasharray="5 4"
+                      opacity={0.85}
                     />
                   );
                 })}
 
-                {/* Williams' Percent Range (14) Solid Teal Line matching MT5 screenshot */}
-                {wprPoints && (
-                  <polyline
-                    fill="none"
-                    stroke="#00b49d"
-                    strokeWidth="2.4"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    points={wprPoints}
-                  />
-                )}
-
-                {/* High-Contrast -50 Crossover Dots ONLY on closed crossover bars */}
-                {visibleBars.map((bar, idx) => {
-                  if (!bar.stochSwitchSide || bar.stochK === null) return null;
-                  const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
-                  const yDot = wprToY(bar.stochK);
-                  const isBelow50 = bar.stochSwitchSide === 'BELOW_50';
-                  const dotColor = isBelow50 ? '#ff2442' : '#00e676';
-                  return (
-                    <g key={`switch-dot-${bar.timestampIso}-${idx}`}>
-                      <circle
-                        cx={xCenter}
-                        cy={yDot}
-                        r={8.5}
-                        fill={dotColor}
-                        fillOpacity={0.32}
-                      />
-                      <circle
-                        cx={xCenter}
-                        cy={yDot}
-                        r={6.8}
+                {/* Closed Bars WPR(14) Line: Green (> -50) & Red (< -50) */}
+                {wprClosedAndForming.closedPoints && (
+                  <>
+                    <g clipPath={`url(#${priceClipId}-wpr-above50)`}>
+                      <polyline
                         fill="none"
-                        stroke={isBelow50 ? '#fda4af' : '#86efac'}
-                        strokeWidth="1.4"
-                        opacity={0.95}
-                      />
-                      <circle
-                        cx={xCenter}
-                        cy={yDot}
-                        r={4.8}
-                        fill={dotColor}
-                        stroke="#ffffff"
-                        strokeWidth={1.5}
-                        opacity={1}
+                        stroke="#00e676"
+                        strokeWidth="2.4"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        points={wprClosedAndForming.closedPoints}
                       />
                     </g>
-                  );
-                })}
+                    <g clipPath={`url(#${priceClipId}-wpr-below50)`}>
+                      <polyline
+                        fill="none"
+                        stroke="#ff2442"
+                        strokeWidth="2.4"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        points={wprClosedAndForming.closedPoints}
+                      />
+                    </g>
+                  </>
+                )}
+
+                {/* Forming (Unclosed) Tip Segment stays teal until bar closes */}
+                {wprClosedAndForming.formingSegment && (
+                  <line
+                    x1={wprClosedAndForming.formingSegment.x1}
+                    y1={wprClosedAndForming.formingSegment.y1}
+                    x2={wprClosedAndForming.formingSegment.x2}
+                    y2={wprClosedAndForming.formingSegment.y2}
+                    stroke="#00b49d"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                )}
 
                 {/* Hover vertical line inside WPR pane + Precomputed X-axis ticks */}
                 {hoveredIdx !== null && visibleBars[hoveredIdx] && (
@@ -2588,16 +2593,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
             {[-20, -50, -80].map((level) => {
               const yLvl = wprToY(level);
-              const lvlColor =
-                level === -20 ? '#fb7185' : level === -50 ? '#e2e8f0' : '#22c55e';
               return (
                 <text
                   key={`wpr-axis-${level}`}
                   x={7.5}
                   y={yLvl + 3.5}
                   fontSize="11"
-                  fontWeight={level === -50 ? '600' : '400'}
-                  fill={lvlColor}
+                  fontWeight="500"
+                  fill="#cbd5e1"
                   className="font-mono tabular-nums"
                 >
                   {level.toFixed(2)}
