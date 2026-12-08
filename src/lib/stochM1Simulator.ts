@@ -18,7 +18,7 @@ function formatM1Time(date: Date): string {
   return `${hh}:${mm}`;
 }
 
-// Cyclic M1 price pattern designed to swing Williams' Percent Range WPR(70) smoothly above -20 and below -80
+// Cyclic M5 price pattern designed to swing Williams' Percent Range WPR(14) smoothly across -50 (-20 to -80)
 const STOCH_M1_CYCLE = [
   0.55, 0.72, 0.85, 0.92, 0.78, 0.65, 0.45,
   -0.25, -0.45, -0.68, -0.82, -0.95, -0.88, -0.72,
@@ -26,37 +26,37 @@ const STOCH_M1_CYCLE = [
   0.84, 0.62, -0.18, -0.52, -0.78, -0.92, -0.64,
 ];
 
+const M5_INTERVAL_MS = 5 * 60 * 1000;
+
 export function planNextStochM1CloseDelta(
   barTimestampOrIndex: string | number,
   symbol: TradingSymbol = 'US100'
 ): number {
   const spec = SYMBOL_SPECS[symbol];
-  const barStep = spec.stepSize * 0.42;
-  const intervalMs = 60 * 1000;
+  const barStep = spec.stepSize * 0.65;
   const waveIdx =
     typeof barTimestampOrIndex === 'string'
-      ? Math.round(new Date(barTimestampOrIndex).getTime() / intervalMs)
+      ? Math.round(new Date(barTimestampOrIndex).getTime() / M5_INTERVAL_MS)
       : barTimestampOrIndex;
   const len = STOCH_M1_CYCLE.length;
   const phase = ((waveIdx % len) + len) % len;
-  const macroWave = Math.sin((waveIdx / 72) * Math.PI * 2) * 0.68;
+  const macroWave = Math.sin((waveIdx / 36) * Math.PI * 2) * 0.55;
   return (STOCH_M1_CYCLE[phase] + macroWave) * barStep;
 }
 
 export function generateInitialStochM1Series(
   symbol: TradingSymbol = 'US100',
-  count = 420
+  count = 360
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
-  const barStep = spec.stepSize * 0.42;
-  const intervalMs = 60 * 1000;
+  const barStep = spec.stepSize * 0.65;
   const rawBars: StochRawOhlcBar[] = [];
 
-  const nowMs = Math.floor(Date.now() / intervalMs) * intervalMs;
+  const nowMs = Math.floor(Date.now() / M5_INTERVAL_MS) * M5_INTERVAL_MS;
   let price = spec.basePrice;
 
   for (let i = 0; i < count; i++) {
-    const barTime = new Date(nowMs - (count - 1 - i) * intervalMs);
+    const barTime = new Date(nowMs - (count - 1 - i) * M5_INTERVAL_MS);
     const delta = planNextStochM1CloseDelta(barTime.toISOString(), symbol);
     const open = roundToDigits(price, spec.digits);
     const close = roundToDigits(open + delta, spec.digits);
@@ -124,7 +124,6 @@ export function finalizeStochM1BarAndOpenNext(
   symbol: TradingSymbol = 'US100'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
-  const intervalMs = 60 * 1000;
   if (existingBars.length === 0) {
     return generateInitialStochM1Series(symbol);
   }
@@ -154,7 +153,7 @@ export function finalizeStochM1BarAndOpenNext(
   });
 
   const lastClosed = rawBars[rawBars.length - 1];
-  const nextDate = new Date(new Date(lastClosed.timestampIso).getTime() + intervalMs);
+  const nextDate = new Date(new Date(lastClosed.timestampIso).getTime() + M5_INTERVAL_MS);
   rawBars.push({
     index: rawBars.length,
     timeLabel: formatM1Time(nextDate),
@@ -165,7 +164,7 @@ export function finalizeStochM1BarAndOpenNext(
     close: lastClosed.close,
   });
 
-  const trimmed = rawBars.slice(-420).map((b, idx) => ({ ...b, index: idx }));
+  const trimmed = rawBars.slice(-360).map((b, idx) => ({ ...b, index: idx }));
   return detectStochOnBars(trimmed, { excludeLastBar: true });
 }
 
@@ -175,11 +174,10 @@ export function appendNextStochM1Bar(
   forceTarget?: StochSide
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
-  const barStep = spec.stepSize * 0.42;
-  const intervalMs = 60 * 1000;
+  const barStep = spec.stepSize * 0.65;
 
   const closedPrefix = existingBars.slice(0, -1);
-  const rawBars: StochRawOhlcBar[] = (closedPrefix.length >= 75 ? closedPrefix : existingBars).map(
+  const rawBars: StochRawOhlcBar[] = (closedPrefix.length >= 18 ? closedPrefix : existingBars).map(
     (b) => ({
       index: b.index,
       timeLabel: b.timeLabel,
@@ -193,7 +191,7 @@ export function appendNextStochM1Bar(
 
   const pushClosedBar = (open: number, close: number) => {
     const last = rawBars[rawBars.length - 1];
-    const nextDate = new Date(new Date(last.timestampIso).getTime() + intervalMs);
+    const nextDate = new Date(new Date(last.timestampIso).getTime() + M5_INTERVAL_MS);
     const high = roundToDigits(Math.max(open, close) + barStep * 0.16, spec.digits);
     const low = roundToDigits(Math.min(open, close) - barStep * 0.16, spec.digits);
     rawBars.push({
@@ -208,28 +206,36 @@ export function appendNextStochM1Bar(
   };
 
   if (forceTarget) {
-    // If already on the requested side, push opposite swing first so the switch genuinely crosses sides
+    // If already on the requested side, push opposite swing first so the switch genuinely crosses -50
     const currentRes = detectStochOnBars(rawBars, { excludeLastBar: false });
     if (currentRes.currentSide === forceTarget) {
-      const oppDir = forceTarget === 'OVER_80' ? -1 : 1;
-      for (let step = 0; step < 30; step++) {
+      const oppDir = forceTarget === 'ABOVE_50' ? -1 : 1;
+      for (let step = 0; step < 20; step++) {
         const lastClose = rawBars[rawBars.length - 1].close;
         pushClosedBar(lastClose, lastClose + oppDir * barStep * 2.1);
         const check = detectStochOnBars(rawBars, { excludeLastBar: false });
-        if (check.currentSide !== forceTarget) break;
+        const oppWpr = check.bars[check.bars.length - 1]?.stochK;
+        if (
+          check.currentSide !== forceTarget &&
+          oppWpr !== null &&
+          ((forceTarget === 'BELOW_50' && oppWpr > -44) ||
+            (forceTarget === 'ABOVE_50' && oppWpr < -56))
+        ) {
+          break;
+        }
       }
     }
 
-    const dir = forceTarget === 'OVER_80' ? 1 : -1;
-    for (let step = 0; step < 35; step++) {
+    const dir = forceTarget === 'ABOVE_50' ? 1 : -1;
+    for (let step = 0; step < 24; step++) {
       const lastClose = rawBars[rawBars.length - 1].close;
-      pushClosedBar(lastClose, lastClose + dir * barStep * 2.3);
+      pushClosedBar(lastClose, lastClose + dir * barStep * 2.2);
       const check = detectStochOnBars(rawBars, { excludeLastBar: false });
       const lastWpr = check.bars[check.bars.length - 1]?.stochK;
       if (
         lastWpr !== null &&
-        ((forceTarget === 'OVER_80' && lastWpr > -18) ||
-          (forceTarget === 'UNDER_20' && lastWpr < -82))
+        ((forceTarget === 'ABOVE_50' && lastWpr > -45) ||
+          (forceTarget === 'BELOW_50' && lastWpr < -55))
       ) {
         break;
       }
@@ -241,7 +247,7 @@ export function appendNextStochM1Bar(
   }
 
   const latestClosed = rawBars[rawBars.length - 1];
-  const openNextDate = new Date(new Date(latestClosed.timestampIso).getTime() + intervalMs);
+  const openNextDate = new Date(new Date(latestClosed.timestampIso).getTime() + M5_INTERVAL_MS);
   rawBars.push({
     index: rawBars.length,
     timeLabel: formatM1Time(openNextDate),
@@ -252,6 +258,6 @@ export function appendNextStochM1Bar(
     close: latestClosed.close,
   });
 
-  const trimmed = rawBars.slice(-420).map((b, idx) => ({ ...b, index: idx }));
+  const trimmed = rawBars.slice(-360).map((b, idx) => ({ ...b, index: idx }));
   return detectStochOnBars(trimmed, { excludeLastBar: true });
 }

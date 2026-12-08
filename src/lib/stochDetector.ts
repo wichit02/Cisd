@@ -1,4 +1,4 @@
-export type StochSide = 'OVER_80' | 'UNDER_20';
+export type StochSide = 'ABOVE_50' | 'BELOW_50';
 export type StochSignalType = 'BUY' | 'SELL';
 
 export interface StochRawOhlcBar {
@@ -37,8 +37,9 @@ export interface StochDetectionResult {
   lastSwitchInfo: LastStochSwitchInfo | null;
 }
 
-export const WPR_DEFAULT_PERIOD = 70;
+export const WPR_DEFAULT_PERIOD = 14;
 export const WPR_UPPER_LEVEL = -20;
+export const WPR_MID_LEVEL = -50;
 export const WPR_LOWER_LEVEL = -80;
 
 export interface DetectStochOptions {
@@ -49,15 +50,16 @@ export interface DetectStochOptions {
   period?: number;
   kPeriod?: number;
   upperLevel?: number;
+  midLevel?: number;
   lowerLevel?: number;
   maPeriod?: number;
 }
 
 /**
- * Exact MT5 Williams' Percent Range iWPR(70) with Levels -80 and -20
- * paired with one-time-per-side closed-bar alerting:
- * - Closes > -20: triggers OVER_80 (SELL / red dot) ONCE until a candle closes < -80.
- * - Closes < -80: triggers UNDER_20 (BUY / green dot) ONCE until a candle closes > -20.
+ * Exact MT5 Williams' Percent Range iWPR(14) with Levels -80, -50, -20
+ * paired with closed-bar -50 crossover alerting:
+ * - Closes < -50 from above: triggers BELOW_50 (SELL / red dot) ONCE until a candle closes > -50.
+ * - Closes > -50 from below: triggers ABOVE_50 (BUY / green dot) ONCE until a candle closes < -50.
  */
 export function detectStochOnBars(
   rawBars: StochRawOhlcBar[],
@@ -76,8 +78,7 @@ export function detectStochOnBars(
   }
 
   const period = options?.period ?? options?.kPeriod ?? WPR_DEFAULT_PERIOD;
-  const upperLevel = options?.upperLevel ?? WPR_UPPER_LEVEL;
-  const lowerLevel = options?.lowerLevel ?? WPR_LOWER_LEVEL;
+  const midLevel = options?.midLevel ?? WPR_MID_LEVEL;
   const maPeriod = options?.maPeriod ?? 20;
   const excludeLastBar = Boolean(options?.excludeLastBar);
 
@@ -122,30 +123,38 @@ export function detectStochOnBars(
     let stochSignal: StochSignalType | null = null;
 
     if (!isOpenFormingBar && wprVal !== null) {
-      if (wprVal > upperLevel && currentSide !== 'OVER_80') {
-        stochSwitchSide = 'OVER_80';
-        stochSignal = 'SELL';
-        currentSide = 'OVER_80';
-        lastSwitchInfo = {
-          side: 'OVER_80',
-          signal: 'SELL',
-          stochK: wprVal,
-          price: bar.close,
-          timeLabel: bar.timeLabel,
-          timestampIso: bar.timestampIso,
-        };
-      } else if (wprVal < lowerLevel && currentSide !== 'UNDER_20') {
-        stochSwitchSide = 'UNDER_20';
-        stochSignal = 'BUY';
-        currentSide = 'UNDER_20';
-        lastSwitchInfo = {
-          side: 'UNDER_20',
-          signal: 'BUY',
-          stochK: wprVal,
-          price: bar.close,
-          timeLabel: bar.timeLabel,
-          timestampIso: bar.timestampIso,
-        };
+      if (wprVal < midLevel) {
+        if (currentSide === 'ABOVE_50') {
+          stochSwitchSide = 'BELOW_50';
+          stochSignal = 'SELL';
+          currentSide = 'BELOW_50';
+          lastSwitchInfo = {
+            side: 'BELOW_50',
+            signal: 'SELL',
+            stochK: wprVal,
+            price: bar.close,
+            timeLabel: bar.timeLabel,
+            timestampIso: bar.timestampIso,
+          };
+        } else if (currentSide === null) {
+          currentSide = 'BELOW_50';
+        }
+      } else if (wprVal > midLevel) {
+        if (currentSide === 'BELOW_50') {
+          stochSwitchSide = 'ABOVE_50';
+          stochSignal = 'BUY';
+          currentSide = 'ABOVE_50';
+          lastSwitchInfo = {
+            side: 'ABOVE_50',
+            signal: 'BUY',
+            stochK: wprVal,
+            price: bar.close,
+            timeLabel: bar.timeLabel,
+            timestampIso: bar.timestampIso,
+          };
+        } else if (currentSide === null) {
+          currentSide = 'ABOVE_50';
+        }
       }
     }
 
@@ -174,8 +183,8 @@ export function detectStochOnBars(
 }
 
 /**
- * Ultra-fast incremental live tick update: updates ONLY the final forming bar's OHLC and WPR(70)
- * in O(70) without cloning or recomputing all historical bars. Returns the exact same reference
+ * Ultra-fast incremental live tick update: updates ONLY the final forming bar's OHLC and WPR(14)
+ * without cloning or recomputing all historical bars. Returns the exact same reference
  * when price did not change the forming bar.
  */
 export function updateFormingBarWprOnly(

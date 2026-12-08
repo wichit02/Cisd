@@ -231,13 +231,13 @@ export async function dispatchMobileSignalNotification(params: {
         typeof params.stochK === 'number' && Number.isFinite(params.stochK)
           ? params.stochK.toFixed(2)
           : '-';
-      title = `${modePrefix}${params.signal === 'SELL' ? '🔴 WPR ปิด -20' : '🟢 WPR ปิด -80'} · ${params.symbol}`;
-      body = `${params.symbol} ${
+      title = `${modePrefix}${params.signal === 'SELL' ? '🔴 WPR(14) ปิดต่ำกว่า -50' : '🟢 WPR(14) ปิดสูงกว่า -50'} · ${params.symbol}`;
+      body = `${params.symbol} M5 WPR(14) ${
         params.signal === 'BUY'
-          ? 'M15 CISD ขึ้น + M1 WPR(70) < -80'
-          : 'M15 CISD ลง + M1 WPR(70) > -20'
+          ? 'ย้อนขึ้นปิดสูงกว่า -50 (BUY)'
+          : 'ลงมาปิดต่ำกว่า -50 (SELL)'
       } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
-      url = `/?tab=m1&symbol=${encodeURIComponent(params.symbol)}`;
+      url = `/?tab=m5&symbol=${encodeURIComponent(params.symbol)}`;
     } else if (params.strategy === 'CISD') {
       title = `${modePrefix}CISD ${params.timeframe} ${params.signal}: ${params.symbol}`;
       body = `${params.symbol} ${params.timeframe} ${
