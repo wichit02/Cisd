@@ -1535,14 +1535,18 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return stochTopY + 12 + ((0 - clamped) / 100) * (stochH - 20);
   };
 
-  const wprClosedAndForming = useMemo(() => {
+  const wprClosedAndForming = useMemo<{
+    closedPoints: string;
+    formingSegment: { x1: number; y1: number; x2: number; y2: number } | null;
+  }>(() => {
     const closedPts: string[] = [];
     let lastClosedCoord: { x: number; y: number } | null = null;
     let formingSegment: { x1: number; y1: number; x2: number; y2: number } | null = null;
     const lastIdx = visibleBars.length - 1;
 
-    visibleBars.forEach((b, idx) => {
-      if (b.stochK === null) return;
+    for (let idx = 0; idx < visibleBars.length; idx++) {
+      const b = visibleBars[idx];
+      if (b.stochK === null) continue;
       const xCenter = plotLeft + 6 + idx * slotW + slotW / 2;
       const y = wprToY(b.stochK);
       if (idx < lastIdx) {
@@ -1558,7 +1562,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       } else {
         closedPts.push(`${xCenter.toFixed(1)},${y.toFixed(1)}`);
       }
-    });
+    }
 
     return {
       closedPoints: closedPts.join(' '),
