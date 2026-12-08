@@ -445,12 +445,15 @@ function loadPersistedState(): PersistedServerState {
             : envTgMode,
         telegramSenderEnabled: (() => {
           const role = getServerRuntimeIdentity().role;
-          const uploadOn =
-            typeof parsed.githubUploadAllowed === 'boolean' ? parsed.githubUploadAllowed : false;
+          if (role === 'aistudio_shared') {
+            return false;
+          }
           if (parsed.telegramSenderExplicitlySet === true && typeof parsed.telegramSenderEnabled === 'boolean') {
             return parsed.telegramSenderEnabled;
           }
-          if ((role === 'aistudio_dev' || role === 'aistudio_shared') && uploadOn) {
+          const uploadOn =
+            typeof parsed.githubUploadAllowed === 'boolean' ? parsed.githubUploadAllowed : false;
+          if (role === 'aistudio_dev' && uploadOn) {
             return false;
           }
           return typeof parsed.telegramSenderEnabled === 'boolean'
@@ -2860,12 +2863,17 @@ function connectCfdWebSocket(symbol: TradingSymbol) {
               ? nextLp
               : 0;
           if (chosen > 0) {
-            st.lastPrice = chosen;
-            st.lastTickMs = Date.now();
-            st.lastTickSec =
+            const nowSec = Math.floor(Date.now() / 1000);
+            const rawLpTime =
               Number.isFinite(Number(v.lp_time)) && Number(v.lp_time) > 0
                 ? Math.floor(Number(v.lp_time))
-                : Math.floor(Date.now() / 1000);
+                : nowSec;
+            const hasFreshBidAsk =
+              (Number.isFinite(nextBid) && nextBid > 0) ||
+              (Number.isFinite(nextAsk) && nextAsk > 0);
+            st.lastPrice = chosen;
+            st.lastTickMs = Date.now();
+            st.lastTickSec = hasFreshBidAsk ? Math.max(rawLpTime, nowSec) : rawLpTime;
           }
         } else if ((msg.m === 'timescale_update' || msg.m === 'du') && Array.isArray(msg.p)) {
           const payload = msg.p[1] || {};
@@ -3321,6 +3329,8 @@ async function getLiveStochM1Feed(
   const cfdM5Bars = getCfdStreamM5Bars(symbol);
   if (cfdM5Bars.length >= 14) {
     const cfdLivePrice = cfdStream.lastBid > 0 ? cfdStream.lastBid : cfdStream.lastPrice;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const liveStreamFresh = cfdStream.connected && Date.now() - cfdStream.lastTickMs <= 20000;
     const cfdFeed = buildStochM1FeedFromBars({
       symbol,
       rawBars: cfdM5Bars,
@@ -3331,7 +3341,9 @@ async function getLiveStochM1Feed(
         cfdLivePrice > 0 && Date.now() - cfdStream.lastTickMs <= 120000
           ? cfdLivePrice
           : undefined,
-      livePriceTsSec: cfdStream.lastTickSec,
+      livePriceTsSec: liveStreamFresh
+        ? Math.max(cfdStream.lastTickSec, nowSec)
+        : cfdStream.lastTickSec,
     });
     if (cfdFeed) return cfdFeed;
   }
@@ -3855,48 +3867,72 @@ async function sendTelegramPhotoCard(
         ? cardParams.stochK.toFixed(2)
         : '-';
     const caption = `${prefix}${badge} WPR(14) ${dirTxt} · ${cardParams.symbol} | ค่า ${wprTxt} | ${timeText} น.`;
+    const photoBytes = new Uint8Array(pngBuffer);
 
-    const form = new FormData();
-    form.append('chat_id', chat);
-    form.append('caption', caption);
-    form.append('photo', new Blob([new Uint8Array(pngBuffer)], { type: 'image/png' }), `${cardParams.symbol}-signal.png`);
+    let lastError = 'ส่งรูปแจ้งเตือนเข้า Telegram ไม่สำเร็จ';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const form = new FormData();
+        form.append('chat_id', chat);
+        form.append('caption', caption);
+        form.append(
+          'photo',
+          new Blob([photoBytes], { type: 'image/png' }),
+          `${cardParams.symbol}-signal.png`
+        );
 
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
-      method: 'POST',
-      body: form,
-      signal: AbortSignal.timeout(10000),
-    });
-    if (res.ok) {
-      return { ok: true };
+        const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+          method: 'POST',
+          body: form,
+          signal: AbortSignal.timeout(12000),
+        });
+        if (res.ok) {
+          return { ok: true };
+        }
+
+        const errBody = (await res.json().catch(() => ({}))) as { description?: string };
+        const rawDesc = errBody.description || `Telegram HTTP ${res.status}`;
+        lastError = rawDesc;
+
+        if (
+          res.status === 401 ||
+          rawDesc.toLowerCase().includes('chat not found') ||
+          rawDesc.toLowerCase().includes('blocked')
+        ) {
+          if (signalFingerprint) recentTelegramSignalCache.delete(signalFingerprint);
+          if (bodyFingerprint) recentTelegramSignalCache.delete(bodyFingerprint);
+          const info = await fetchTelegramBotInfo(token);
+          return {
+            ok: false,
+            botUrl: info.botUrl,
+            botUsername: info.username,
+            error:
+              res.status === 401
+                ? 'Bot Token ไม่ถูกต้อง กรุณาคัดลอก Token จาก @BotFather ใหม่อีกครั้ง'
+                : rawDesc,
+          };
+        }
+
+        if (res.status !== 429 && res.status < 500) {
+          break;
+        }
+      } catch (err: any) {
+        lastError = err?.message || 'เชื่อมต่อ Telegram sendPhoto ไม่สำเร็จ';
+      }
+
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+      }
     }
 
-    const errBody = (await res.json().catch(() => ({}))) as { description?: string };
-    const rawDesc = errBody.description || `Telegram HTTP ${res.status}`;
-    if (
-      res.status === 401 ||
-      rawDesc.toLowerCase().includes('chat not found') ||
-      rawDesc.toLowerCase().includes('blocked')
-    ) {
-      if (signalFingerprint) recentTelegramSignalCache.delete(signalFingerprint);
-      if (bodyFingerprint) recentTelegramSignalCache.delete(bodyFingerprint);
-      const info = await fetchTelegramBotInfo(token);
-      return {
-        ok: false,
-        botUrl: info.botUrl,
-        botUsername: info.username,
-        error:
-          res.status === 401
-            ? 'Bot Token ไม่ถูกต้อง กรุณาคัดลอก Token จาก @BotFather ใหม่อีกครั้ง'
-            : rawDesc,
-      };
-    }
-  } catch {
-    // Fall back to sendTelegramPush text below
+    if (signalFingerprint) recentTelegramSignalCache.delete(signalFingerprint);
+    if (bodyFingerprint) recentTelegramSignalCache.delete(bodyFingerprint);
+    return { ok: false, error: lastError };
+  } catch (err: any) {
+    if (signalFingerprint) recentTelegramSignalCache.delete(signalFingerprint);
+    if (bodyFingerprint) recentTelegramSignalCache.delete(bodyFingerprint);
+    return { ok: false, error: err?.message || 'สร้างรูปการ์ดแจ้งเตือนไม่สำเร็จ' };
   }
-
-  if (signalFingerprint) recentTelegramSignalCache.delete(signalFingerprint);
-  if (bodyFingerprint) recentTelegramSignalCache.delete(bodyFingerprint);
-  return sendTelegramPush(token, chat, fallbackHtml, 'HTML', options);
 }
 
 async function broadcastWebPush(payload: {
@@ -3915,7 +3951,10 @@ async function broadcastWebPush(payload: {
   await Promise.all(
     persisted.subscriptions.map(async (sub) => {
       try {
-        await webpush.sendNotification(sub as webpushTypes.PushSubscription, jsonPayload);
+        await webpush.sendNotification(sub as webpushTypes.PushSubscription, jsonPayload, {
+          TTL: 60,
+          timeout: 5000,
+        });
         delivered++;
       } catch (err: any) {
         const status = err?.statusCode;
@@ -4856,14 +4895,15 @@ async function startServer() {
     if (body.telegramMode === 'fallback' || body.telegramMode === 'always') {
       persisted.telegramMode = body.telegramMode;
     }
-    if (typeof body.telegramSenderEnabled === 'boolean') {
+    if (getServerRuntimeIdentity().role === 'aistudio_shared') {
+      persisted.telegramSenderEnabled = false;
+    } else if (typeof body.telegramSenderEnabled === 'boolean') {
       persisted.telegramSenderEnabled = body.telegramSenderEnabled;
       persisted.telegramSenderExplicitlySet = true;
     } else if (
       body.autoRestored === true &&
       !persisted.telegramSenderExplicitlySet &&
-      (getServerRuntimeIdentity().role === 'aistudio_dev' ||
-        getServerRuntimeIdentity().role === 'aistudio_shared') &&
+      getServerRuntimeIdentity().role === 'aistudio_dev' &&
       persisted.githubUploadAllowed
     ) {
       persisted.telegramSenderEnabled = false;
@@ -5199,72 +5239,91 @@ async function startServer() {
         ? `wpr50-${symbol}-${timestampIso}-${signal}`
         : `${mode}-${strategy.toLowerCase()}-${timeframe}-${symbol}-${Date.now()}`;
 
-    const [deliveredWebPushCount, deliveredToNtfy] = await Promise.all([
-      broadcastWebPush({
-        title: pushTitle,
-        body: pushBody,
-        tag: pushTag,
-        url:
-          strategy === 'STOCH'
-            ? `/?tab=m5&symbol=${encodeURIComponent(symbol)}`
-            : `/?symbol=${encodeURIComponent(symbol)}`,
-        icon: `/api/assets/logo/${encodeURIComponent(symbol)}.png`,
-      }),
-      persisted.ntfyTopic
-        ? sendNtfyPush(persisted.ntfyTopic, pushTitle, pushBody)
-        : Promise.resolve(false),
-    ]);
-
     const hasTelegram = Boolean(persisted.telegramBotToken && persisted.telegramChatId);
     const allowTelegramForMode = mode === 'sim' || persisted.telegramSenderEnabled;
-    const shouldSendTelegram =
-      allowTelegramForMode &&
-      hasTelegram &&
-      (mode === 'sim' || persisted.telegramMode === 'always' || deliveredWebPushCount === 0);
+    const canSendTelegramNow = allowTelegramForMode && hasTelegram;
 
-    const text = shouldSendTelegram
-      ? formatTelegramSignalMessage({
-          symbol,
-          timeframe,
-          strategy,
-          signal,
-          aoPrev,
-          aoCurr,
-          price,
-          cisdLevel,
-          stochK,
-          mode,
-          timestampIso,
-        })
-      : '';
+    const pushPayload = {
+      title: pushTitle,
+      body: pushBody,
+      tag: pushTag,
+      url:
+        strategy === 'STOCH'
+          ? `/?tab=m5&symbol=${encodeURIComponent(symbol)}`
+          : `/?symbol=${encodeURIComponent(symbol)}`,
+      icon: `/api/assets/logo/${encodeURIComponent(symbol)}.png`,
+    };
 
-    const tgRes = shouldSendTelegram
-      ? strategy === 'STOCH'
-        ? await sendTelegramPhotoCard(
-            persisted.telegramBotToken,
-            persisted.telegramChatId,
-            {
-              symbol,
-              signal,
-              stochK,
-              timestampIso,
-              mode,
-            },
-            text,
-            mode === 'live'
-              ? { dedupeKey: canonicalLiveKey, dedupeWindowMs: 15 * 60 * 1000 }
-              : undefined
-          )
-        : await sendTelegramPush(
-            persisted.telegramBotToken,
-            persisted.telegramChatId,
-            text,
-            'HTML',
-            mode === 'live'
-              ? { dedupeKey: canonicalLiveKey, dedupeWindowMs: 15 * 60 * 1000 }
-              : undefined
-          )
-      : { ok: false, error: undefined };
+    const sendTelegramForNotify = async () => {
+      if (strategy === 'STOCH') {
+        return sendTelegramPhotoCard(
+          persisted.telegramBotToken,
+          persisted.telegramChatId,
+          {
+            symbol,
+            signal,
+            stochK,
+            timestampIso,
+            mode,
+          },
+          '',
+          mode === 'live'
+            ? { dedupeKey: canonicalLiveKey, dedupeWindowMs: 15 * 60 * 1000 }
+            : undefined
+        );
+      }
+      const text = formatTelegramSignalMessage({
+        symbol,
+        timeframe,
+        strategy,
+        signal,
+        aoPrev,
+        aoCurr,
+        price,
+        cisdLevel,
+        stochK,
+        mode,
+        timestampIso,
+      });
+      return sendTelegramPush(
+        persisted.telegramBotToken,
+        persisted.telegramChatId,
+        text,
+        'HTML',
+        mode === 'live'
+          ? { dedupeKey: canonicalLiveKey, dedupeWindowMs: 15 * 60 * 1000 }
+          : undefined
+      );
+    };
+
+    let deliveredWebPushCount = 0;
+    let deliveredToNtfy = false;
+    let tgRes: { ok: boolean; error?: string } = { ok: false, error: undefined };
+
+    if (canSendTelegramNow && (mode === 'sim' || persisted.telegramMode === 'always')) {
+      const [pushCount, ntfyOk, tgOut] = await Promise.all([
+        broadcastWebPush(pushPayload),
+        persisted.ntfyTopic
+          ? sendNtfyPush(persisted.ntfyTopic, pushTitle, pushBody)
+          : Promise.resolve(false),
+        sendTelegramForNotify(),
+      ]);
+      deliveredWebPushCount = pushCount;
+      deliveredToNtfy = ntfyOk;
+      tgRes = tgOut;
+    } else {
+      const [pushCount, ntfyOk] = await Promise.all([
+        broadcastWebPush(pushPayload),
+        persisted.ntfyTopic
+          ? sendNtfyPush(persisted.ntfyTopic, pushTitle, pushBody)
+          : Promise.resolve(false),
+      ]);
+      deliveredWebPushCount = pushCount;
+      deliveredToNtfy = ntfyOk;
+      if (canSendTelegramNow && deliveredWebPushCount === 0) {
+        tgRes = await sendTelegramForNotify();
+      }
+    }
 
     const canonicalEventId =
       mode === 'live' && strategy === 'STOCH'
