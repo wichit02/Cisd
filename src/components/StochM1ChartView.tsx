@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowDownRight,
+  ArrowUp,
   ArrowUpRight,
   ArrowUpDown,
   Bell,
@@ -1878,8 +1880,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 <span
                   className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full shadow-xs ${
                     alertToast.side === 'ABOVE_50'
-                      ? 'bg-emerald-500 shadow-emerald-500/50'
-                      : 'bg-rose-500 shadow-rose-500/50'
+                      ? 'bg-[#15e83a] shadow-[#15e83a]/50'
+                      : 'bg-[#ff7e1a] shadow-[#ff7e1a]/50'
                   }`}
                 />
                 <span>
@@ -1964,105 +1966,131 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             : 'flex flex-col rounded-2xl border border-slate-800 bg-[#05080f] p-3 sm:p-4 text-neutral-200 shadow-sm'
         }
       >
-        {/* Top Telemetry Header */}
-        <div className="mb-2 space-y-1.5 border-b border-neutral-900 px-1 pb-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2.5">
+        {/* Top Telemetry Header + M5 Trend Badge matching M15 */}
+        <div className="mb-2 flex items-start justify-between gap-2.5 border-b border-neutral-900 px-1 pb-2.5 text-xs">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-[#1e90ff]">
                 {symbol} · M5 · WPR(14)
               </span>
-              {feedMode === 'live' ? (
-                <span className="inline-flex items-center gap-1.5 text-neutral-300 tabular-nums">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      marketState === 'MARKET CLOSED'
-                        ? 'bg-neutral-500'
-                        : 'bg-emerald-400 animate-pulse'
-                    }`}
-                  />
+            </div>
+            {feedMode === 'live' ? (
+              <div className="flex items-center gap-1.5 text-neutral-300 tabular-nums">
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    marketState === 'MARKET CLOSED'
+                      ? 'bg-neutral-500'
+                      : 'bg-emerald-400 animate-pulse'
+                  }`}
+                />
+                <span className="truncate">
                   {marketState === 'MARKET CLOSED'
                     ? 'ตลาดปิด (ล่าสุด)'
                     : feedProvider === 'xm_bridge'
-                    ? `XM MT5 Bridge${isWebMode ? '' : ' · อัปเดตทุก'} 2 วิ${lastTickTime ? ` (${lastTickTime})` : ''}`
+                    ? `XM MT5 Bridge · สด 2 วิ${lastTickTime ? ` (${lastTickTime})` : ''}`
                     : feedProvider === 'cfd_ws'
-                    ? `MT5 CFD${brokerSymbolLabel ? ` (${brokerSymbolLabel})` : ''}${isWebMode ? '' : ' · อัปเดตทุก'} 2 วิ${
+                    ? `MT5 CFD${brokerSymbolLabel ? ` (${brokerSymbolLabel})` : ''} · สด 2 วิ${
                         lastTickTime ? ` (${lastTickTime})` : ''
                       }`
-                    : `MT5 เรียลไทม์${isWebMode ? '' : ' · อัปเดตทุก'} 2 วิ${lastTickTime ? ` (${lastTickTime})` : ''}`}
+                    : `MT5 เรียลไทม์ · สด 2 วิ${lastTickTime ? ` (${lastTickTime})` : ''}`}
                 </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-amber-300 tabular-nums">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      isPlaying ? 'bg-amber-400 animate-pulse' : 'bg-neutral-500'
-                    }`}
-                  />
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 text-amber-300 tabular-nums">
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    isPlaying ? 'bg-amber-400 animate-pulse' : 'bg-neutral-500'
+                  }`}
+                />
+                <span>
                   {isPlaying
                     ? `โหมดจำลอง (${Math.max(1, simTickStep)}/4 รอปิดแท่ง M5)`
                     : 'โหมดจำลอง M5 WPR(14)'}
                 </span>
-              )}
-            </div>
+              </div>
+            )}
 
-            {!isWebMode && (
-              <span className="font-mono text-[11px] tabular-nums">
-                {effectiveDisplaySide === 'BELOW_50' ? (
-                  <span className="text-rose-400">
-                    สถานะล่าสุด: ต่ำกว่า -50 (SELL) · รอย้อนขึ้นปิด &gt; -50
+            {!isWebMode && feedMode === 'sim' && (
+              <>
+                <div className="font-mono text-[11px] tabular-nums">
+                  {effectiveDisplaySide === 'BELOW_50' ? (
+                    <span className="text-[#ff7e1a]">
+                      สถานะล่าสุด: ต่ำกว่า -50 (SELL) · รอย้อนขึ้นปิด &gt; -50
+                    </span>
+                  ) : effectiveDisplaySide === 'ABOVE_50' ? (
+                    <span className="text-[#15e83a]">
+                      สถานะล่าสุด: สูงกว่า -50 (BUY) · รอลงปิด &lt; -50
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">
+                      รอแท่ง M5 ปิดตัดระดับ -50
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
+                  <span className="text-slate-400">{activeBar?.timeLabel || '--:--'}</span>
+                  <span
+                    className={`font-semibold transition-colors ${
+                      tickFlash === 'up'
+                        ? 'text-sky-400'
+                        : tickFlash === 'down'
+                        ? 'text-[#ff7e1a]'
+                        : 'text-slate-100'
+                    }`}
+                  >
+                    C {activeBar ? activeBar.close.toFixed(spec.digits) : '—'}
                   </span>
-                ) : effectiveDisplaySide === 'ABOVE_50' ? (
-                  <span className="text-emerald-400">
-                    สถานะล่าสุด: สูงกว่า -50 (BUY) · รอลงปิด &lt; -50
+                  <span
+                    className={`font-semibold ${
+                      activeStochVal !== null && activeStochVal < -50
+                        ? 'text-[#ff7e1a]'
+                        : activeStochVal !== null && activeStochVal > -50
+                        ? 'text-[#15e83a]'
+                        : 'text-cyan-400'
+                    }`}
+                  >
+                    WPR(14) {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
                   </span>
-                ) : (
-                  <span className="text-slate-400">
-                    รอแท่ง M5 ปิดตัดระดับ -50
-                  </span>
-                )}
-              </span>
+                  {activeBar?.stochSwitchSide && (
+                    <span
+                      className={`font-semibold ${
+                        activeBar.stochSwitchSide === 'BELOW_50'
+                          ? 'text-[#ff7e1a]'
+                          : 'text-[#15e83a]'
+                      }`}
+                    >
+                      {activeBar.stochSwitchSide === 'BELOW_50'
+                        ? 'ปิดต่ำกว่า -50 (SELL)'
+                        : 'ปิดสูงกว่า -50 (BUY)'}
+                    </span>
+                  )}
+                </div>
+              </>
             )}
           </div>
 
-          {!isWebMode && (
-            <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
-              <span className="text-slate-400">{activeBar?.timeLabel || '--:--'}</span>
-              <span
-                className={`font-semibold transition-colors ${
-                  tickFlash === 'up'
-                    ? 'text-sky-400'
-                    : tickFlash === 'down'
-                    ? 'text-rose-400'
-                    : 'text-slate-100'
-                }`}
-              >
-                C {activeBar ? activeBar.close.toFixed(spec.digits) : '—'}
+          {/* Top-Right Timeframe + Trend Badge matching M15 */}
+          <div className="flex shrink-0 items-center gap-2 pt-0.5">
+            <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-[#facc15]">
+              M5
+            </span>
+            {effectiveDisplaySide === 'ABOVE_50' ? (
+              <span className="inline-flex items-center gap-1 rounded-xl bg-[#15e83a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#051b0a] shadow-xs">
+                <ArrowUp className="h-4 w-4 stroke-[2.75]" />
+                <span>ขาขึ้น</span>
               </span>
-              <span
-                className={`font-semibold ${
-                  activeStochVal !== null && activeStochVal < -50
-                    ? 'text-rose-400'
-                    : activeStochVal !== null && activeStochVal > -50
-                    ? 'text-emerald-400'
-                    : 'text-cyan-400'
-                }`}
-              >
-                WPR(14) {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
+            ) : effectiveDisplaySide === 'BELOW_50' ? (
+              <span className="inline-flex items-center gap-1 rounded-xl bg-[#ff7e1a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#1a0b00] shadow-xs">
+                <ArrowDown className="h-4 w-4 stroke-[2.75]" />
+                <span>ขาลง</span>
               </span>
-              {activeBar?.stochSwitchSide && (
-                <span
-                  className={`font-semibold ${
-                    activeBar.stochSwitchSide === 'BELOW_50'
-                      ? 'text-rose-400'
-                      : 'text-emerald-400'
-                  }`}
-                >
-                  {activeBar.stochSwitchSide === 'BELOW_50'
-                    ? 'ปิดต่ำกว่า -50 (SELL)'
-                    : 'ปิดสูงกว่า -50 (BUY)'}
-                </span>
-              )}
-            </div>
-          )}
+            ) : (
+              <span className="inline-flex items-center rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-bold leading-none text-neutral-300">
+                รอแนว
+              </span>
+            )}
+          </div>
         </div>
 
         {/* MT5 Zoom / Vertical Stretch / Free-Pan Toolbar */}
@@ -2351,13 +2379,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   );
                 })}
 
-                {/* Closed Bars WPR(14) Line: Deep Green (> -50) & Deep Orange (< -50) */}
+                {/* Closed Bars WPR(14) Line matching M15 colors: Green (#15e83a > -50) & Orange (#ff7e1a < -50) */}
                 {wprClosedAndForming.closedPoints && (
                   <>
                     <g clipPath={`url(#${priceClipId}-wpr-above50)`}>
                       <polyline
                         fill="none"
-                        stroke="#16a34a"
+                        stroke="#15e83a"
                         strokeWidth="2.5"
                         strokeLinejoin="round"
                         strokeLinecap="round"
@@ -2367,7 +2395,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     <g clipPath={`url(#${priceClipId}-wpr-below50)`}>
                       <polyline
                         fill="none"
-                        stroke="#ea580c"
+                        stroke="#ff7e1a"
                         strokeWidth="2.5"
                         strokeLinejoin="round"
                         strokeLinecap="round"
