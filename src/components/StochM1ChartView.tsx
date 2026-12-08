@@ -279,6 +279,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const alertedLiveBarsRef = useRef<Set<string>>(new Set());
   const lastKnownClosedIsoRef = useRef<string | undefined>(undefined);
   const activeLiveSideRef = useRef<StochSide | null>(null);
+  const lastClientSyncedAlertIsoRef = useRef<string | null>(null);
   const simSideRef = useRef<StochSide | null>(seriesState.currentSide);
   const isFetchingLiveRef = useRef<boolean>(false);
   const onSignalDetectedRef = useRef(onSignalDetected);
@@ -386,7 +387,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       }
       if (data.stochM1LastSide === 'ABOVE_50' || data.stochM1LastSide === 'BELOW_50') {
         setServerLastSide(data.stochM1LastSide);
-        activeLiveSideRef.current = data.stochM1LastSide;
+        if (activeLiveSideRef.current === null) {
+          activeLiveSideRef.current = data.stochM1LastSide;
+        }
       } else if (data.stochM1LastSide === null) {
         setServerLastSide(null);
       }
@@ -614,7 +617,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         }
 
         if (activeLiveSideRef.current === null) {
-          activeLiveSideRef.current = data.serverLastSide ?? data.currentSide;
+          activeLiveSideRef.current = data.currentSide ?? data.serverLastSide ?? null;
         }
 
         // Closed bar is ALWAYS bars[length - 2]; also check [length - 3] if rollover skipped quickly
@@ -627,7 +630,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           const isInitialSync = prevClosedIso === undefined;
           const isJustClosed = !isInitialSync && prevClosedIso !== latestClosedBar.timestampIso;
 
-          // Direct closed-bar M5 WPR(14) -50 crossover alert (independent of M15 CISD)
+          // Direct closed-bar M5 WPR(14) -50 crossover alert (only once per side until crossing -50 again)
           if (!alertsDisabled && !isInitialSync) {
             const candidates = isJustClosed
               ? [priorClosedBar, latestClosedBar]
@@ -647,8 +650,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   : null;
               if (!barSide) continue;
 
+              const isLatestClosed = closedBar.timestampIso === latestClosedBar.timestampIso;
               const serverAlreadyAlertedThisBar =
-                data.serverLastAlertBarIso === closedBar.timestampIso;
+                isLatestClosed && data.serverLastAlertBarIso === closedBar.timestampIso;
 
               if (activeLiveSideRef.current === null) {
                 activeLiveSideRef.current = barSide;
@@ -656,11 +660,20 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               }
 
               const switchedSide = barSide !== activeLiveSideRef.current;
-              if (!switchedSide && !(isJustClosed && serverAlreadyAlertedThisBar)) {
-                continue;
+              if (!switchedSide) {
+                if (
+                  !(
+                    isJustClosed &&
+                    serverAlreadyAlertedThisBar &&
+                    lastClientSyncedAlertIsoRef.current !== closedBar.timestampIso
+                  )
+                ) {
+                  continue;
+                }
               }
 
               activeLiveSideRef.current = barSide;
+              lastClientSyncedAlertIsoRef.current = closedBar.timestampIso;
               setServerLastSide(barSide);
 
               const key = `M5-WPR50-${symbol}-${closedBar.timestampIso}-${barSide}`;
@@ -1447,6 +1460,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     setLatestAlertBanner(null);
     lastKnownClosedIsoRef.current = undefined;
     activeLiveSideRef.current = null;
+    lastClientSyncedAlertIsoRef.current = null;
     const initSeries = generateInitialStochM1Series(symbol);
     simSideRef.current = initSeries.currentSide;
     setSeriesState(initSeries);

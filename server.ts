@@ -3839,7 +3839,7 @@ async function runBackgroundMonitorCycle() {
         const stochFeed = await getLiveStochM1Feed(sym);
         const stochBars = stochFeed.bars;
         if (stochBars.length >= 15) {
-          const SEED_VERSION = 'M5_WPR14_V7';
+          const SEED_VERSION = 'M5_WPR14_V8';
           // One-time historical replay on cold boot so past -50 crossovers never fire historical alerts
           if (symState.t01SeededHistoryForBiasIso !== SEED_VERSION) {
             let lastSide: StochSide | null = null;
@@ -3848,7 +3848,12 @@ async function runBackgroundMonitorCycle() {
               const b = stochBars[i];
               if (b.stochK === null) continue;
               const bCloseMs = new Date(b.timestampIso).getTime() + 5 * 60000;
-              if (i === stochBars.length - 2 && Date.now() - bCloseMs <= 6 * 60_000) {
+              // Only leave latest closed bar unseeded if it just closed around/after boot and is still eligible for evaluation
+              if (
+                i === stochBars.length - 2 &&
+                bCloseMs >= monitorRuntime.serverBootMs - 90_000 &&
+                Date.now() - bCloseMs <= 6 * 60_000
+              ) {
                 continue;
               }
               lastSeededIso = b.timestampIso;
@@ -4965,7 +4970,9 @@ async function startServer() {
             e.id &&
             e.id.includes(timestampIso)
         );
+        const alreadySameSide = symState.stochM1LastSide === targetSide;
         if (
+          alreadySameSide ||
           symState.stochM1LastAlertBarIso === timestampIso ||
           monitorRuntime.dispatchedLiveSignalKeys.has(canonicalLiveKey) ||
           persisted.dispatchedKeys.includes(canonicalLiveKey) ||
@@ -4976,11 +4983,15 @@ async function startServer() {
               e.symbol === symbol &&
               e.strategy === 'STOCH' &&
               e.signal === signal &&
-              e.id.includes(timestampIso)
+              (e.id.includes(timestampIso) || alreadySameSide)
           );
           res.json({
             ok: true,
             deduplicated: true,
+            reason:
+              alreadySameSide && symState.stochM1LastAlertBarIso !== timestampIso
+                ? 'same_side_already_alerted'
+                : 'already_dispatched',
             deliveredWebPushCount:
               existingStochEv?.deliveredWebPushCount ?? persisted.subscriptions.length,
             deliveredToNtfy: existingStochEv?.deliveredToNtfy ?? false,
