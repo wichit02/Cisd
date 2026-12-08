@@ -7,7 +7,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import type webpushTypes from 'web-push';
-import { renderAssetLogoPng, renderSignalCardPng } from './src/lib/signalCardPng';
+import { renderAssetLogoPng, renderSignalCardPng } from './src/lib/signalCardPng.ts';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof webpushTypes;

@@ -234,11 +234,12 @@ export function renderAssetLogoPng(rawSymbol: string, size = 256): Buffer {
   ${group}
 </svg>`;
 
+  const fontFiles = getFontFiles();
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: clampedSize },
     font: {
-      fontFiles: getFontFiles(),
-      loadSystemFonts: false,
+      fontFiles,
+      loadSystemFonts: fontFiles.length === 0,
       defaultFontFamily: 'Noto Sans',
     },
   });
@@ -331,11 +332,12 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
   ${logoGroup}
 </svg>`;
 
+  const cardFontFiles = getFontFiles();
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: width },
     font: {
-      fontFiles: getFontFiles(),
-      loadSystemFonts: false,
+      fontFiles: cardFontFiles,
+      loadSystemFonts: cardFontFiles.length === 0,
       defaultFontFamily: 'Noto Sans Thai',
     },
   });
