@@ -200,6 +200,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const [mobileNotifySuccess, setMobileNotifySuccess] = useState<string | null>(null);
 
   const [serverStochEnabled, setServerStochEnabled] = useState<boolean>(true);
+  const [serverMonitoredSymbols, setServerMonitoredSymbols] = useState<TradingSymbol[]>([
+    'US100',
+    'XAUUSD',
+  ]);
   const [serverLastSide, setServerLastSide] = useState<StochSide | null>(null);
   const [serverLastAlertBarIso, setServerLastAlertBarIso] = useState<string | null>(null);
   const [serverTelegramConfigured, setServerTelegramConfigured] = useState<boolean | null>(
@@ -385,6 +389,16 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (typeof data.stochM1Enabled === 'boolean') {
         setServerStochEnabled(data.stochM1Enabled);
       }
+      if (Array.isArray(data.symbols) && data.symbols.length > 0) {
+        const validSyms = data.symbols
+          .map((s: unknown) => String(s).toUpperCase())
+          .filter((s: string): s is TradingSymbol =>
+            s === 'US100' || s === 'BTCUSD' || s === 'XAUUSD'
+          );
+        if (validSyms.length > 0) {
+          setServerMonitoredSymbols(validSyms);
+        }
+      }
       if (data.stochM1LastSide === 'ABOVE_50' || data.stochM1LastSide === 'BELOW_50') {
         setServerLastSide(data.stochM1LastSide);
         if (activeLiveSideRef.current === null) {
@@ -455,6 +469,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       skipServerNotify = false
     ) => {
       if (alertsDisabled) return;
+      if (mode === 'live' && !serverMonitoredSymbols.includes(symbol)) return;
       const signal: 'BUY' | 'SELL' = side === 'BELOW_50' ? 'SELL' : 'BUY';
       const condLabel =
         signal === 'SELL'
@@ -537,7 +552,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         syncedToSheet: false,
       });
     },
-    [alertsDisabled, customPrefix, spec.digits, symbol, trigger10sSound]
+    [alertsDisabled, customPrefix, serverMonitoredSymbols, spec.digits, symbol, trigger10sSound]
   );
 
   const fetchLiveStochBars = useCallback(
@@ -631,7 +646,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           const isJustClosed = !isInitialSync && prevClosedIso !== latestClosedBar.timestampIso;
 
           // Direct closed-bar M5 WPR(14) -50 crossover alert (only once per side until crossing -50 again)
-          if (!alertsDisabled && !isInitialSync) {
+          if (!alertsDisabled && !isInitialSync && serverMonitoredSymbols.includes(symbol)) {
             const candidates = isJustClosed
               ? [priorClosedBar, latestClosedBar]
               : [latestClosedBar];
@@ -716,7 +731,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         }
       }
     },
-    [alertsDisabled, directionFilter, emitStochAlert, symbol]
+    [alertsDisabled, directionFilter, emitStochAlert, serverMonitoredSymbols, symbol]
   );
 
   fetchLiveStochFnRef.current = fetchLiveStochBars;

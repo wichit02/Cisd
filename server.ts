@@ -212,6 +212,7 @@ interface PersistedServerState {
   githubSyncSignalsOffV5?: boolean;
   wpr70MigratedV6?: boolean;
   wpr14M5MigratedV7?: boolean;
+  us100XauAlertDefaultedV9?: boolean;
   stochM1Enabled: boolean;
   stochM1Direction: 'both' | 'below50_only' | 'above50_only';
   t01BySymbol: Record<TradingSymbol, SymbolT01PersistedState>;
@@ -254,7 +255,7 @@ const YAHOO_SYMBOL_MAP: Record<
 };
 
 const ALL_SYMBOLS: TradingSymbol[] = ['US100', 'BTCUSD', 'XAUUSD'];
-const DEFAULT_ALERT_SYMBOLS: TradingSymbol[] = ['US100'];
+const DEFAULT_ALERT_SYMBOLS: TradingSymbol[] = ['US100', 'XAUUSD'];
 const STATE_DIR = path.resolve(__dirname, '.data');
 const STATE_FILE = path.join(STATE_DIR, 'ao-server-state.json');
 
@@ -400,7 +401,7 @@ function loadPersistedState(): PersistedServerState {
             .filter((s): s is TradingSymbol => s in YAHOO_SYMBOL_MAP)
         : [];
       const symbols: TradingSymbol[] =
-        parsed.us100AlertOnlyV4 === true && parsedValidSymbols.length > 0
+        parsed.us100XauAlertDefaultedV9 === true && parsedValidSymbols.length > 0
           ? parsedValidSymbols
           : [...DEFAULT_ALERT_SYMBOLS];
 
@@ -423,6 +424,7 @@ function loadPersistedState(): PersistedServerState {
         githubSyncSignalsOffV5: true,
         wpr70MigratedV6: true,
         wpr14M5MigratedV7: true,
+        us100XauAlertDefaultedV9: true,
         stochM1Enabled:
           typeof parsed.stochM1Enabled === 'boolean' ? parsed.stochM1Enabled : true,
         stochM1Direction: normalizedStochDirection,
@@ -514,7 +516,8 @@ function loadPersistedState(): PersistedServerState {
         parsed.us100AlertOnlyV4 !== true ||
         parsed.githubSyncSignalsOffV5 !== true ||
         parsed.wpr70MigratedV6 !== true ||
-        parsed.wpr14M5MigratedV7 !== true
+        parsed.wpr14M5MigratedV7 !== true ||
+        parsed.us100XauAlertDefaultedV9 !== true
       ) {
         savePersistedState(migratedState);
       }
@@ -540,6 +543,7 @@ function loadPersistedState(): PersistedServerState {
     githubSyncSignalsOffV5: true,
     wpr70MigratedV6: true,
     wpr14M5MigratedV7: true,
+    us100XauAlertDefaultedV9: true,
     stochM1Enabled: true,
     stochM1Direction: 'both',
     t01BySymbol: {
@@ -4834,6 +4838,7 @@ async function startServer() {
         persisted.symbols = Array.from(new Set<TradingSymbol>(valid));
         persisted.multiAssetDefaultedV3 = true;
         persisted.us100AlertOnlyV4 = true;
+        persisted.us100XauAlertDefaultedV9 = true;
       }
     }
     if (typeof body.ntfyTopic === 'string') {

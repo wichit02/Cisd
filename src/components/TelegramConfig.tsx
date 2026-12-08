@@ -63,6 +63,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
   const [syncToMql5, setSyncToMql5] = useState(true);
   const [monitoredSymbols, setMonitoredSymbols] = useState<TradingSymbol[]>([
     'US100',
+    'XAUUSD',
   ]);
   const [stochM1Enabled, setStochM1Enabled] = useState<boolean>(true);
 
