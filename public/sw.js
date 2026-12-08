@@ -26,7 +26,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/pwa-192x192.png',
+      icon: payload.icon || '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
       tag: payload.tag || 'cisd-m15-signal',
       renotify: true,
