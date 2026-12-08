@@ -2351,14 +2351,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   );
                 })}
 
-                {/* Closed Bars WPR(14) Line: Green (> -50) & Red (< -50) */}
+                {/* Closed Bars WPR(14) Line: Deep Green (> -50) & Deep Orange (< -50) */}
                 {wprClosedAndForming.closedPoints && (
                   <>
                     <g clipPath={`url(#${priceClipId}-wpr-above50)`}>
                       <polyline
                         fill="none"
-                        stroke="#00e676"
-                        strokeWidth="2.4"
+                        stroke="#16a34a"
+                        strokeWidth="2.5"
                         strokeLinejoin="round"
                         strokeLinecap="round"
                         points={wprClosedAndForming.closedPoints}
@@ -2367,8 +2367,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     <g clipPath={`url(#${priceClipId}-wpr-below50)`}>
                       <polyline
                         fill="none"
-                        stroke="#ff2442"
-                        strokeWidth="2.4"
+                        stroke="#ea580c"
+                        strokeWidth="2.5"
                         strokeLinejoin="round"
                         strokeLinecap="round"
                         points={wprClosedAndForming.closedPoints}
