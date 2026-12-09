@@ -4,6 +4,7 @@ import {
   type StochM1Bar,
   type StochRawOhlcBar,
   type StochSide,
+  type StochTimeframe,
   detectStochOnBars,
 } from './stochDetector';
 
@@ -18,7 +19,7 @@ function formatM1Time(date: Date): string {
   return `${hh}:${mm}`;
 }
 
-// Cyclic M5 price pattern designed to swing Williams' Percent Range WPR(14) smoothly across -50 (-20 to -80)
+// Cyclic price pattern designed to swing Williams' Percent Range WPR(14) smoothly across -50 (-20 to -80)
 const STOCH_M1_CYCLE = [
   0.55, 0.72, 0.85, 0.92, 0.78, 0.65, 0.45,
   -0.25, -0.45, -0.68, -0.82, -0.95, -0.88, -0.72,
@@ -26,17 +27,22 @@ const STOCH_M1_CYCLE = [
   0.84, 0.62, -0.18, -0.52, -0.78, -0.92, -0.64,
 ];
 
-const M5_INTERVAL_MS = 5 * 60 * 1000;
+function getIntervalMs(timeframe: StochTimeframe = 'M5'): number {
+  return timeframe === 'M15' ? 15 * 60 * 1000 : timeframe === 'M1' ? 60 * 1000 : 5 * 60 * 1000;
+}
 
 export function planNextStochM1CloseDelta(
   barTimestampOrIndex: string | number,
-  symbol: TradingSymbol = 'US100'
+  symbol: TradingSymbol = 'US100',
+  timeframe: StochTimeframe = 'M5'
 ): number {
   const spec = SYMBOL_SPECS[symbol];
-  const barStep = spec.stepSize * 0.65;
+  const tfMult = timeframe === 'M15' ? 1.1 : timeframe === 'M1' ? 0.35 : 0.65;
+  const barStep = spec.stepSize * tfMult;
+  const intervalMs = getIntervalMs(timeframe);
   const waveIdx =
     typeof barTimestampOrIndex === 'string'
-      ? Math.round(new Date(barTimestampOrIndex).getTime() / M5_INTERVAL_MS)
+      ? Math.round(new Date(barTimestampOrIndex).getTime() / intervalMs)
       : barTimestampOrIndex;
   const len = STOCH_M1_CYCLE.length;
   const phase = ((waveIdx % len) + len) % len;
@@ -46,18 +52,21 @@ export function planNextStochM1CloseDelta(
 
 export function generateInitialStochM1Series(
   symbol: TradingSymbol = 'US100',
-  count = 360
+  count = 360,
+  timeframe: StochTimeframe = 'M5'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
-  const barStep = spec.stepSize * 0.65;
+  const tfMult = timeframe === 'M15' ? 1.1 : timeframe === 'M1' ? 0.35 : 0.65;
+  const barStep = spec.stepSize * tfMult;
+  const intervalMs = getIntervalMs(timeframe);
   const rawBars: StochRawOhlcBar[] = [];
 
-  const nowMs = Math.floor(Date.now() / M5_INTERVAL_MS) * M5_INTERVAL_MS;
+  const nowMs = Math.floor(Date.now() / intervalMs) * intervalMs;
   let price = spec.basePrice;
 
   for (let i = 0; i < count; i++) {
-    const barTime = new Date(nowMs - (count - 1 - i) * M5_INTERVAL_MS);
-    const delta = planNextStochM1CloseDelta(barTime.toISOString(), symbol);
+    const barTime = new Date(nowMs - (count - 1 - i) * intervalMs);
+    const delta = planNextStochM1CloseDelta(barTime.toISOString(), symbol, timeframe);
     const open = roundToDigits(price, spec.digits);
     const close = roundToDigits(open + delta, spec.digits);
     const wickUp = Math.abs(Math.sin(i * 1.9)) * barStep * 0.35 + barStep * 0.08;
@@ -84,11 +93,12 @@ export function generateInitialStochM1Series(
 export function tickFormingStochM1Bar(
   existingBars: StochM1Bar[],
   nextPrice: number,
-  symbol: TradingSymbol = 'US100'
+  symbol: TradingSymbol = 'US100',
+  timeframe: StochTimeframe = 'M5'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
   if (existingBars.length === 0) {
-    return generateInitialStochM1Series(symbol);
+    return generateInitialStochM1Series(symbol, 360, timeframe);
   }
 
   const rawBars: StochRawOhlcBar[] = existingBars.map((b, idx) => {
@@ -121,11 +131,13 @@ export function tickFormingStochM1Bar(
 export function finalizeStochM1BarAndOpenNext(
   existingBars: StochM1Bar[],
   finalClose: number,
-  symbol: TradingSymbol = 'US100'
+  symbol: TradingSymbol = 'US100',
+  timeframe: StochTimeframe = 'M5'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
+  const intervalMs = getIntervalMs(timeframe);
   if (existingBars.length === 0) {
-    return generateInitialStochM1Series(symbol);
+    return generateInitialStochM1Series(symbol, 360, timeframe);
   }
 
   const rawBars: StochRawOhlcBar[] = existingBars.map((b, idx) => {
@@ -153,7 +165,7 @@ export function finalizeStochM1BarAndOpenNext(
   });
 
   const lastClosed = rawBars[rawBars.length - 1];
-  const nextDate = new Date(new Date(lastClosed.timestampIso).getTime() + M5_INTERVAL_MS);
+  const nextDate = new Date(new Date(lastClosed.timestampIso).getTime() + intervalMs);
   rawBars.push({
     index: rawBars.length,
     timeLabel: formatM1Time(nextDate),
@@ -171,10 +183,13 @@ export function finalizeStochM1BarAndOpenNext(
 export function appendNextStochM1Bar(
   existingBars: StochM1Bar[],
   symbol: TradingSymbol = 'US100',
-  forceTarget?: StochSide
+  forceTarget?: StochSide,
+  timeframe: StochTimeframe = 'M5'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
-  const barStep = spec.stepSize * 0.65;
+  const tfMult = timeframe === 'M15' ? 1.1 : timeframe === 'M1' ? 0.35 : 0.65;
+  const barStep = spec.stepSize * tfMult;
+  const intervalMs = getIntervalMs(timeframe);
 
   const closedPrefix = existingBars.slice(0, -1);
   const rawBars: StochRawOhlcBar[] = (closedPrefix.length >= 18 ? closedPrefix : existingBars).map(
@@ -191,7 +206,7 @@ export function appendNextStochM1Bar(
 
   const pushClosedBar = (open: number, close: number) => {
     const last = rawBars[rawBars.length - 1];
-    const nextDate = new Date(new Date(last.timestampIso).getTime() + M5_INTERVAL_MS);
+    const nextDate = new Date(new Date(last.timestampIso).getTime() + intervalMs);
     const high = roundToDigits(Math.max(open, close) + barStep * 0.16, spec.digits);
     const low = roundToDigits(Math.min(open, close) - barStep * 0.16, spec.digits);
     rawBars.push({
@@ -206,7 +221,6 @@ export function appendNextStochM1Bar(
   };
 
   if (forceTarget) {
-    // If already on the requested side, push opposite swing first so the switch genuinely crosses -50
     const currentRes = detectStochOnBars(rawBars, { excludeLastBar: false });
     if (currentRes.currentSide === forceTarget) {
       const oppDir = forceTarget === 'ABOVE_50' ? -1 : 1;
@@ -242,12 +256,12 @@ export function appendNextStochM1Bar(
     }
   } else {
     const last = rawBars[rawBars.length - 1];
-    const delta = planNextStochM1CloseDelta(last.timestampIso, symbol);
+    const delta = planNextStochM1CloseDelta(last.timestampIso, symbol, timeframe);
     pushClosedBar(last.close, last.close + delta);
   }
 
   const latestClosed = rawBars[rawBars.length - 1];
-  const openNextDate = new Date(new Date(latestClosed.timestampIso).getTime() + M5_INTERVAL_MS);
+  const openNextDate = new Date(new Date(latestClosed.timestampIso).getTime() + intervalMs);
   rawBars.push({
     index: rawBars.length,
     timeLabel: formatM1Time(openNextDate),

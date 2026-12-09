@@ -1,5 +1,6 @@
 export type StochSide = 'ABOVE_50' | 'BELOW_50';
 export type StochSignalType = 'BUY' | 'SELL';
+export type StochTimeframe = 'M15' | 'M5' | 'M1';
 
 export interface StochRawOhlcBar {
   index: number;
