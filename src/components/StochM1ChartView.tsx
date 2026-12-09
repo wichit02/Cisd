@@ -2005,31 +2005,31 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         </div>
       )}
 
-      {/* Dark MT5 Chart Container + Williams' Percent Range (14) Sub-Pane */}
+      {/* Dark Modern Chart Container + Williams' Percent Range (14) Sub-Pane */}
       <div className={isStacked ? 'order-1 flex flex-col' : undefined}>
       <div
         className={
           splitRole === 'combined_middle'
-            ? 'flex flex-col rounded-none border border-t-0 border-neutral-800 border-b-2 border-b-neutral-700 bg-[#05080f] p-3 sm:p-4 text-neutral-200 shadow-sm'
+            ? 'flex flex-col rounded-none border border-t-0 border-slate-800/90 border-b border-b-slate-800 bg-[#0a101d] p-3 sm:p-4 text-slate-200 shadow-sm'
             : isCombinedBottom
-            ? 'flex flex-col rounded-t-none rounded-b-2xl border border-t-0 border-neutral-800 bg-[#05080f] p-3 sm:p-4 text-neutral-200 shadow-sm'
-            : 'flex flex-col rounded-2xl border border-slate-800 bg-[#05080f] p-3 sm:p-4 text-neutral-200 shadow-sm'
+            ? 'flex flex-col rounded-t-none rounded-b-2xl border border-t-0 border-slate-800/90 bg-[#0a101d] p-3 sm:p-4 text-slate-200 shadow-sm'
+            : 'flex flex-col rounded-2xl border border-slate-800/90 bg-[#0a101d] p-3 sm:p-4 text-slate-200 shadow-sm'
         }
       >
         {/* Top Telemetry Header + Timeframe Trend Badge */}
-        <div className="mb-2 flex items-start justify-between gap-2.5 border-b border-neutral-900 px-1 pb-2.5 text-xs">
+        <div className="mb-2.5 flex items-start justify-between gap-2.5 border-b border-slate-800/75 px-1 pb-2.5 text-xs">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-[#1e90ff]">
+              <span className="font-semibold text-sky-400">
                 {symbol} · {timeframe} · WPR(14)
               </span>
             </div>
             {feedMode === 'live' ? (
-              <div className="flex items-center gap-1.5 text-neutral-300 tabular-nums">
+              <div className="flex items-center gap-1.5 text-slate-300 tabular-nums">
                 <span
                   className={`h-2 w-2 shrink-0 rounded-full ${
                     marketState === 'MARKET CLOSED'
-                      ? 'bg-neutral-500'
+                      ? 'bg-slate-500'
                       : 'bg-emerald-400 animate-pulse'
                   }`}
                 />
@@ -2049,7 +2049,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               <div className="flex items-center gap-1.5 text-amber-300 tabular-nums">
                 <span
                   className={`h-2 w-2 shrink-0 rounded-full ${
-                    isPlaying ? 'bg-amber-400 animate-pulse' : 'bg-neutral-500'
+                    isPlaying ? 'bg-amber-400 animate-pulse' : 'bg-slate-500'
                   }`}
                 />
                 <span>
@@ -2064,16 +2064,16 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               <>
                 <div className="font-mono text-[11px] tabular-nums">
                   {effectiveDisplaySide === 'BELOW_50' ? (
-                    <span className="text-[#ff7e1a]">
+                    <span className="text-orange-400">
                       สถานะล่าสุด: ต่ำกว่า -50 (SELL) · รอย้อนขึ้นปิด &gt; -50
                     </span>
                   ) : effectiveDisplaySide === 'ABOVE_50' ? (
-                    <span className="text-[#15e83a]">
+                    <span className="text-emerald-400">
                       สถานะล่าสุด: สูงกว่า -50 (BUY) · รอลงปิด &lt; -50
                     </span>
                   ) : (
                     <span className="text-slate-400">
-                      รอแท่ง M5 ปิดตัดระดับ -50
+                      รอแท่ง {timeframe} ปิดตัดระดับ -50
                     </span>
                   )}
                 </div>
@@ -2083,9 +2083,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   <span
                     className={`font-semibold transition-colors ${
                       tickFlash === 'up'
-                        ? 'text-sky-400'
+                        ? 'text-sky-300'
                         : tickFlash === 'down'
-                        ? 'text-[#ff7e1a]'
+                        ? 'text-orange-400'
                         : 'text-slate-100'
                     }`}
                   >
@@ -2094,10 +2094,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   <span
                     className={`font-semibold ${
                       activeStochVal !== null && activeStochVal < -50
-                        ? 'text-[#ff7e1a]'
+                        ? 'text-orange-400'
                         : activeStochVal !== null && activeStochVal > -50
-                        ? 'text-[#15e83a]'
-                        : 'text-cyan-400'
+                        ? 'text-emerald-400'
+                        : 'text-sky-400'
                     }`}
                   >
                     WPR(14) {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
@@ -2106,8 +2106,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     <span
                       className={`font-semibold ${
                         activeBar.stochSwitchSide === 'BELOW_50'
-                          ? 'text-[#ff7e1a]'
-                          : 'text-[#15e83a]'
+                          ? 'text-orange-400'
+                          : 'text-emerald-400'
                       }`}
                     >
                       {activeBar.stochSwitchSide === 'BELOW_50'
@@ -2120,23 +2120,23 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             )}
           </div>
 
-          {/* Top-Right Timeframe + Trend Badge matching M15 */}
+          {/* Top-Right Timeframe + Trend Badge */}
           <div className="flex shrink-0 items-center gap-2 pt-0.5">
-            <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-[#facc15]">
+            <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-amber-300">
               {timeframe}
             </span>
             {effectiveDisplaySide === 'ABOVE_50' ? (
-              <span className="inline-flex items-center gap-1 rounded-xl bg-[#15e83a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#051b0a] shadow-xs">
-                <ArrowUp className="h-4 w-4 stroke-[2.75]" />
+              <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/45 bg-emerald-500/18 px-3 py-1.5 text-[13px] sm:text-sm font-bold leading-none text-emerald-300 shadow-[0_0_16px_-6px_rgba(52,211,153,0.45)]">
+                <ArrowUp className="h-4 w-4 stroke-[2.5]" />
                 <span>ขาขึ้น</span>
               </span>
             ) : effectiveDisplaySide === 'BELOW_50' ? (
-              <span className="inline-flex items-center gap-1 rounded-xl bg-[#ff7e1a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#1a0b00] shadow-xs">
-                <ArrowDown className="h-4 w-4 stroke-[2.75]" />
+              <span className="inline-flex items-center gap-1 rounded-xl border border-orange-400/45 bg-orange-500/18 px-3 py-1.5 text-[13px] sm:text-sm font-bold leading-none text-orange-300 shadow-[0_0_16px_-6px_rgba(251,146,60,0.45)]">
+                <ArrowDown className="h-4 w-4 stroke-[2.5]" />
                 <span>ขาลง</span>
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-bold leading-none text-neutral-300">
+              <span className="inline-flex items-center rounded-xl border border-slate-700/80 bg-slate-800/80 px-3 py-1.5 text-xs font-bold leading-none text-slate-300">
                 รอแนว
               </span>
             )}
@@ -2145,11 +2145,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
         {/* MT5 Zoom / Vertical Stretch / Free-Pan Toolbar */}
         <div className="mb-2 flex flex-wrap items-center gap-2 px-1">
-          <div className="inline-flex items-center rounded-xl border border-slate-800/90 bg-[#0d1526] p-0.5 text-xs text-slate-200">
+          <div className="inline-flex items-center rounded-xl border border-slate-700/70 bg-[#111a2e] p-0.5 text-xs text-slate-200">
             <button
               type="button"
               onClick={() => applyHorizontalZoom(xZoom / 1.22)}
-              aria-label="ซูมออก M1"
+              aria-label={`ซูมออก ${timeframe}`}
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800/80 hover:text-white active:scale-95 transition-colors"
             >
               <ZoomOut className="h-3.5 w-3.5" />
@@ -2165,20 +2165,20 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             <button
               type="button"
               onClick={() => applyHorizontalZoom(xZoom * 1.22)}
-              aria-label="ซูมเข้า M1"
+              aria-label={`ซูมเข้า ${timeframe}`}
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800/80 hover:text-white active:scale-95 transition-colors"
             >
               <ZoomIn className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <div className="inline-flex items-center rounded-xl border border-slate-800/90 bg-[#0d1526] p-0.5 text-xs text-slate-200">
+          <div className="inline-flex items-center rounded-xl border border-slate-700/70 bg-[#111a2e] p-0.5 text-xs text-slate-200">
             <button
               type="button"
               onClick={() =>
                 setYZoom((z) => Math.max(0.35, Number((z / 1.2).toFixed(3))))
               }
-              aria-label="ลดความสูงแนวตั้ง M1"
+              aria-label={`ลดความสูงแนวตั้ง ${timeframe}`}
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800/80 hover:text-white active:scale-95 transition-colors"
             >
               <Minimize2 className="h-3.5 w-3.5" />
@@ -2203,7 +2203,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               onClick={() =>
                 setYZoom((z) => Math.min(4.0, Number((z * 1.2).toFixed(3))))
               }
-              aria-label="ขยายความสูงแนวตั้ง M1"
+              aria-label={`ขยายความสูงแนวตั้ง ${timeframe}`}
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800/80 hover:text-white active:scale-95 transition-colors"
             >
               <Maximize2 className="h-3.5 w-3.5" />
@@ -2216,8 +2216,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             aria-pressed={freePanMode}
             className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium transition-colors ${
               freePanMode
-                ? 'border-sky-500/70 bg-sky-500/20 text-sky-300'
-                : 'border-slate-800/90 bg-[#0d1526] text-slate-200 hover:bg-slate-800/80'
+                ? 'border-sky-400/60 bg-sky-500/20 text-sky-300'
+                : 'border-slate-700/70 bg-[#111a2e] text-slate-200 hover:bg-slate-800/80'
             }`}
           >
             <ArrowUpDown className="h-3.5 w-3.5" />
@@ -2327,15 +2327,31 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     />
                   </clipPath>
                 </defs>
-                <rect x={0} y={0} width={svgW} height={totalH} fill="#05080f" />
+                <rect x={0} y={0} width={svgW} height={totalH} fill="#0a101d" />
 
-                {/* Batched Candlesticks (4 SVG paths total) + Current Price Line Clipped to Price Pane */}
+                {/* Batched Candlesticks + Subtle Price Gridlines + Close Arrows */}
                 <g clipPath={`url(#${priceClipId})`}>
+                  {priceTickRatios.map((ratio, idx) => {
+                    const y = priceTopY + 12 + ratio * (priceH - 24);
+                    return (
+                      <line
+                        key={`wpr-grid-${idx}`}
+                        x1={plotLeft}
+                        y1={y}
+                        x2={plotRight}
+                        y2={y}
+                        stroke="#162238"
+                        strokeWidth="1"
+                        strokeDasharray="2 4"
+                        opacity={0.75}
+                      />
+                    );
+                  })}
                   {candlePaths.bullWicksD && (
                     <path
                       d={candlePaths.bullWicksD}
                       fill="none"
-                      stroke="#38bdf8"
+                      stroke="#60a5fa"
                       strokeWidth="1"
                       shapeRendering="optimizeSpeed"
                     />
@@ -2344,7 +2360,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     <path
                       d={candlePaths.bearWicksD}
                       fill="none"
-                      stroke="#e5e7eb"
+                      stroke="#94a3b8"
                       strokeWidth="1"
                       shapeRendering="optimizeSpeed"
                     />
@@ -2352,22 +2368,22 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   {candlePaths.bullBodiesD && (
                     <path
                       d={candlePaths.bullBodiesD}
-                      fill="#1e88e5"
+                      fill="#3b82f6"
                       shapeRendering="optimizeSpeed"
                     />
                   )}
                   {candlePaths.bearBodiesD && (
                     <path
                       d={candlePaths.bearBodiesD}
-                      fill="#e5e7eb"
+                      fill="#cbd5e1"
                       shapeRendering="optimizeSpeed"
                     />
                   )}
                   {candlePaths.bullArrowsD && (
                     <path
                       d={candlePaths.bullArrowsD}
-                      fill="#15e83a"
-                      stroke="#05080f"
+                      fill="#34d399"
+                      stroke="#0a101d"
                       strokeWidth="0.8"
                       paintOrder="stroke"
                       shapeRendering="geometricPrecision"
@@ -2376,8 +2392,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   {candlePaths.bearArrowsD && (
                     <path
                       d={candlePaths.bearArrowsD}
-                      fill="#ff7e1a"
-                      stroke="#05080f"
+                      fill="#fb923c"
+                      stroke="#0a101d"
                       strokeWidth="0.8"
                       paintOrder="stroke"
                       shapeRendering="geometricPrecision"
@@ -2391,7 +2407,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                         y1={priceTopY}
                         x2={plotLeft + 6 + hoveredIdx * slotW + slotW / 2}
                         y2={priceTopY + priceH}
-                        stroke="#525252"
+                        stroke="#475569"
                         strokeWidth="1"
                         strokeDasharray="3 3"
                       />
@@ -2400,23 +2416,23 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                         y1={priceToY(visibleBars[hoveredIdx].close)}
                         x2={plotRight}
                         y2={priceToY(visibleBars[hoveredIdx].close)}
-                        stroke="#525252"
+                        stroke="#475569"
                         strokeWidth="1"
                         strokeDasharray="3 3"
                       />
                     </g>
                   )}
 
-                  {/* Current Running Price Line (Single Clean Gray Line, No Spread) */}
+                  {/* Current Running Price Line */}
                   {latestFormingBar && (
                     <line
                       x1={plotLeft}
                       y1={latestCloseY}
                       x2={svgW}
                       y2={latestCloseY}
-                      stroke="#737373"
+                      stroke="#64748b"
                       strokeWidth="1"
-                      opacity={0.95}
+                      opacity={0.8}
                     />
                   )}
                 </g>
@@ -2431,9 +2447,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   strokeWidth="1"
                 />
 
-                {/* WPR Levels: -20, -50, -80 Uniform Gray Dashed Lines */}
+                {/* WPR Levels: -20, -50, -80 Clean Slate Dashed Lines */}
                 {[-20, -50, -80].map((level) => {
                   const yLvl = wprToY(level);
+                  const isMid = level === -50;
                   return (
                     <line
                       key={`wpr-lvl-${level}`}
@@ -2441,22 +2458,22 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       y1={yLvl}
                       x2={plotRight}
                       y2={yLvl}
-                      stroke="#cbd5e1"
-                      strokeWidth="1.35"
-                      strokeDasharray="5 4"
-                      opacity={0.85}
+                      stroke={isMid ? '#94a3b8' : '#475569'}
+                      strokeWidth={isMid ? '1.3' : '1.1'}
+                      strokeDasharray={isMid ? '5 4' : '3 4'}
+                      opacity={isMid ? 0.72 : 0.62}
                     />
                   );
                 })}
 
-                {/* Closed Bars WPR(14) Line matching M15 colors: Green (#15e83a > -50) & Orange (#ff7e1a < -50) */}
+                {/* Closed Bars WPR(14) Line: Mint-Emerald (> -50) & Coral-Orange (< -50) */}
                 {wprClosedAndForming.closedPoints && (
                   <>
                     <g clipPath={`url(#${priceClipId}-wpr-above50)`}>
                       <polyline
                         fill="none"
-                        stroke="#15e83a"
-                        strokeWidth="2.5"
+                        stroke="#34d399"
+                        strokeWidth="2.3"
                         strokeLinejoin="round"
                         strokeLinecap="round"
                         points={wprClosedAndForming.closedPoints}
@@ -2465,8 +2482,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     <g clipPath={`url(#${priceClipId}-wpr-below50)`}>
                       <polyline
                         fill="none"
-                        stroke="#ff7e1a"
-                        strokeWidth="2.5"
+                        stroke="#fb923c"
+                        strokeWidth="2.3"
                         strokeLinejoin="round"
                         strokeLinecap="round"
                         points={wprClosedAndForming.closedPoints}
@@ -2475,15 +2492,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   </>
                 )}
 
-                {/* Forming (Unclosed) Tip Segment stays #b569c2 until bar closes */}
+                {/* Forming (Unclosed) Tip Segment */}
                 {wprClosedAndForming.formingSegment && (
                   <line
                     x1={wprClosedAndForming.formingSegment.x1}
                     y1={wprClosedAndForming.formingSegment.y1}
                     x2={wprClosedAndForming.formingSegment.x2}
                     y2={wprClosedAndForming.formingSegment.y2}
-                    stroke="#b569c2"
-                    strokeWidth="2.5"
+                    stroke="#c084fc"
+                    strokeWidth="2.4"
                     strokeLinecap="round"
                   />
                 )}
@@ -2495,7 +2512,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     y1={stochTopY}
                     x2={plotLeft + 6 + hoveredIdx * slotW + slotW / 2}
                     y2={xAxisY}
-                    stroke="#525252"
+                    stroke="#475569"
                     strokeWidth="1"
                     strokeDasharray="3 3"
                   />
@@ -2507,7 +2524,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       y1={xAxisY}
                       x2={t.xCenter}
                       y2={xAxisY + 4}
-                      stroke="#525252"
+                      stroke="#334155"
                       strokeWidth="1"
                     />
                     <text
@@ -2515,7 +2532,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       y={xAxisY + 18}
                       textAnchor="middle"
                       fontSize="11.5"
-                      fill="#9ca3af"
+                      fill="#94a3b8"
                       className="font-sans tabular-nums"
                     >
                       {t.label}
@@ -2529,7 +2546,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   y1={xAxisY}
                   x2={plotRight}
                   y2={xAxisY}
-                  stroke="#4b5563"
+                  stroke="#1e293b"
                   strokeWidth="1"
                 />
               </svg>
@@ -2594,13 +2611,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             aria-valuemax={400}
             aria-valuenow={Math.round(yZoom * 100)}
           >
-            <rect x={0} y={0} width={priceAxisSvgW} height={totalH} fill="#05080f" />
+            <rect x={0} y={0} width={priceAxisSvgW} height={totalH} fill="#0a101d" />
             <line
               x1={0.5}
               y1={priceTopY}
               x2={0.5}
               y2={xAxisY}
-              stroke="#3a3a3a"
+              stroke="#1e293b"
               strokeWidth="1"
             />
             <line
@@ -2616,7 +2633,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               y1={xAxisY}
               x2={priceAxisSvgW}
               y2={xAxisY}
-              stroke="#4b5563"
+              stroke="#1e293b"
               strokeWidth="1"
             />
 
@@ -2632,14 +2649,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     y1={y}
                     x2={4.5}
                     y2={y}
-                    stroke="#525252"
+                    stroke="#334155"
                     strokeWidth="1"
                   />
                   <text
                     x={7.5}
                     y={y + 4}
                     fontSize="12"
-                    fill="#9ca3af"
+                    fill="#94a3b8"
                     className="font-mono tabular-nums"
                   >
                     {priceVal.toFixed(spec.digits)}
@@ -2660,17 +2677,17 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   y={0}
                   width={priceAxisSvgW - 3}
                   height={32}
-                  rx={0}
-                  fill="#404040"
-                  stroke="#525252"
-                  strokeWidth="0.75"
+                  rx={3}
+                  fill="#172338"
+                  stroke="#3b5278"
+                  strokeWidth="0.9"
                 />
                 <text
                   x={5}
                   y={13.5}
                   fontSize="12"
-                  fontWeight="500"
-                  fill="#ffffff"
+                  fontWeight="600"
+                  fill="#f8fafc"
                   className="font-mono tabular-nums"
                 >
                   {latestFormingBar.close.toFixed(spec.digits)}
@@ -2682,7 +2699,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     x={5}
                     y={27}
                     fontSize="11.5"
-                    fill="#e5e7eb"
+                    fill="#e2e8f0"
                     className="font-mono tabular-nums"
                   >
                     {isPlaying
@@ -2695,14 +2712,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
             {[-20, -50, -80].map((level) => {
               const yLvl = wprToY(level);
+              const isMid = level === -50;
               return (
                 <text
                   key={`wpr-axis-${level}`}
                   x={7.5}
                   y={yLvl + 3.5}
                   fontSize="11"
-                  fontWeight="500"
-                  fill="#cbd5e1"
+                  fontWeight={isMid ? '600' : '500'}
+                  fill={isMid ? '#cbd5e1' : '#64748b'}
                   className="font-mono tabular-nums"
                 >
                   {level.toFixed(2)}

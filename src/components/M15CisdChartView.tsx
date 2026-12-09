@@ -1999,28 +1999,28 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         </div>
       )}
 
-      {/* Full-Width MT5 Black CISD Chart */}
+      {/* Full-Width Modern Dark CISD Chart */}
       <div
         className={
           isCombinedTop
-            ? 'flex flex-col rounded-t-2xl rounded-b-none border border-neutral-800 border-b-2 border-b-neutral-700 bg-[#05080f] p-3 sm:p-4 text-neutral-200 shadow-sm'
-            : 'flex flex-col rounded-xl border border-neutral-800 bg-black p-3 sm:p-4 text-neutral-200 shadow-sm'
+            ? 'flex flex-col rounded-t-2xl rounded-b-none border border-slate-800/90 border-b border-b-slate-800 bg-[#0a101d] p-3 sm:p-4 text-slate-200 shadow-sm'
+            : 'flex flex-col rounded-2xl border border-slate-800/90 bg-[#0a101d] p-3 sm:p-4 text-slate-200 shadow-sm'
         }
       >
           {/* Top Readout Strip with Top-Right Timeframe & Trend Badge */}
-          <div className="mb-2 flex items-start justify-between gap-2.5 border-b border-neutral-900 px-1 pb-2.5 text-xs">
+          <div className="mb-2.5 flex items-start justify-between gap-2.5 border-b border-slate-800/75 px-1 pb-2.5 text-xs">
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-[#1e90ff]">
+                <span className="font-semibold text-sky-400">
                   {spec.brokerLabel} · {activeTimeframe} · CISD
                 </span>
               </div>
               {feedMode === 'live' && (
-                <div className="flex items-center gap-1.5 text-neutral-300">
+                <div className="flex items-center gap-1.5 text-slate-300">
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${
                       marketState === 'MARKET CLOSED'
-                        ? 'bg-neutral-500'
+                        ? 'bg-slate-500'
                         : 'bg-emerald-400 animate-pulse'
                     }`}
                   />
@@ -2038,10 +2038,10 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 </div>
               )}
               {feedMode === 'sim' && (
-                <div className="flex items-center gap-1.5 text-neutral-300">
+                <div className="flex items-center gap-1.5 text-slate-300">
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${
-                      isPlaying ? 'bg-amber-400 animate-pulse' : 'bg-neutral-500'
+                      isPlaying ? 'bg-amber-400 animate-pulse' : 'bg-slate-500'
                     }`}
                   />
                   <span>
@@ -2052,17 +2052,17 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px] tabular-nums">
-                <span className="text-neutral-400">{activeBar.timeLabel}</span>
-                <span className="hidden sm:inline text-neutral-400">
+                <span className="text-slate-400">{activeBar.timeLabel}</span>
+                <span className="hidden sm:inline text-slate-400">
                   O {activeBar.open.toFixed(spec.digits)} · H {activeBar.high.toFixed(spec.digits)} · L {activeBar.low.toFixed(spec.digits)}
                 </span>
                 <span
                   className={`font-medium transition-colors ${
                     tickFlash === 'up'
-                      ? 'text-sky-400'
+                      ? 'text-sky-300'
                       : tickFlash === 'down'
                       ? 'text-rose-400'
-                      : 'text-[#1e90ff]'
+                      : 'text-sky-400'
                   }`}
                 >
                   C {activeBar.close.toFixed(spec.digits)}
@@ -2073,12 +2073,12 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   </span>
                 )}
                 {activeBar.closedBelowCisd && (
-                  <span className="font-semibold text-[#ff7e1a]">
+                  <span className="font-semibold text-orange-400">
                     ปิดต่ำกว่า CISD
                   </span>
                 )}
                 {activeBar.closedAboveCisd && (
-                  <span className="font-semibold text-[#22e53b]">
+                  <span className="font-semibold text-emerald-400">
                     ปิดเหนือ CISD
                   </span>
                 )}
@@ -2088,21 +2088,21 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
             {/* Top-Right Timeframe + Trend Badge + M15-Only Bar-by-Bar Winner Pill */}
             <div className="flex shrink-0 flex-col items-end gap-1.5 pt-0.5">
               <div className="flex items-center gap-2">
-                <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-[#facc15]">
+                <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-amber-300">
                   {activeTimeframe}
                 </span>
                 {displayTrend === 'BUY' ? (
-                  <span className="inline-flex items-center gap-1 rounded-xl bg-[#15e83a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#051b0a] shadow-xs">
-                    <ArrowUp className="h-4 w-4 stroke-[2.75]" />
+                  <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/45 bg-emerald-500/18 px-3 py-1.5 text-[13px] sm:text-sm font-bold leading-none text-emerald-300 shadow-[0_0_16px_-6px_rgba(52,211,153,0.45)]">
+                    <ArrowUp className="h-4 w-4 stroke-[2.5]" />
                     <span>ขาขึ้น</span>
                   </span>
                 ) : displayTrend === 'SELL' ? (
-                  <span className="inline-flex items-center gap-1 rounded-xl bg-[#ff7e1a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#1a0b00] shadow-xs">
-                    <ArrowDown className="h-4 w-4 stroke-[2.75]" />
+                  <span className="inline-flex items-center gap-1 rounded-xl border border-orange-400/45 bg-orange-500/18 px-3 py-1.5 text-[13px] sm:text-sm font-bold leading-none text-orange-300 shadow-[0_0_16px_-6px_rgba(251,146,60,0.45)]">
+                    <ArrowDown className="h-4 w-4 stroke-[2.5]" />
                     <span>ขาลง</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-bold leading-none text-neutral-300">
+                  <span className="inline-flex items-center rounded-xl border border-slate-700/80 bg-slate-800/80 px-3 py-1.5 text-xs font-bold leading-none text-slate-300">
                     รอแนว
                   </span>
                 )}
@@ -2113,10 +2113,10 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   <div
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] sm:text-xs leading-none shadow-xs ${
                       m15CandleForce.winner === 'BUY'
-                        ? 'border-[#22c55e]/55 bg-[#092b16] text-[#4ade80]'
+                        ? 'border-emerald-400/40 bg-emerald-950/60 text-emerald-300'
                         : m15CandleForce.winner === 'SELL'
-                        ? 'border-[#b93855]/65 bg-[#3a0d19] text-[#fb7185]'
-                        : 'border-slate-700/80 bg-slate-900/90 text-slate-300'
+                        ? 'border-rose-400/45 bg-rose-950/65 text-rose-300'
+                        : 'border-slate-700/80 bg-slate-800/75 text-slate-300'
                     }`}
                   >
                     <span className="font-medium text-slate-200">แท่ง/แท่ง:</span>
@@ -2131,7 +2131,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                       {m15CandleForce.pct}%
                     </span>
                   </div>
-                  <span className="text-right text-[11px] font-medium leading-none text-neutral-400">
+                  <span className="text-right text-[11px] font-medium leading-none text-slate-400">
                     {m15CandleForce.reason}
                   </span>
                 </div>
@@ -2141,7 +2141,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
 
           {/* MT5 Zoom / Vertical Stretch / Free-Pan Toolbar */}
           <div className="mb-2 flex flex-wrap items-center gap-2 px-1">
-            <div className="inline-flex items-center rounded-xl border border-slate-800/90 bg-[#0d1526] p-0.5 text-xs text-slate-200">
+            <div className="inline-flex items-center rounded-xl border border-slate-700/70 bg-[#111a2e] p-0.5 text-xs text-slate-200">
               <button
                 type="button"
                 onClick={() => applyHorizontalZoom(xZoom / 1.22)}
@@ -2168,7 +2168,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               </button>
             </div>
 
-            <div className="inline-flex items-center rounded-xl border border-slate-800/90 bg-[#0d1526] p-0.5 text-xs text-slate-200">
+            <div className="inline-flex items-center rounded-xl border border-slate-700/70 bg-[#111a2e] p-0.5 text-xs text-slate-200">
               <button
                 type="button"
                 onClick={() =>
@@ -2212,8 +2212,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               aria-pressed={freePanMode}
               className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium transition-colors ${
                 freePanMode
-                  ? 'border-sky-500/70 bg-sky-500/20 text-sky-300'
-                  : 'border-slate-800/90 bg-[#0d1526] text-slate-200 hover:bg-slate-800/80'
+                  ? 'border-sky-400/60 bg-sky-500/20 text-sky-300'
+                  : 'border-slate-700/70 bg-[#111a2e] text-slate-200 hover:bg-slate-800/80'
               }`}
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
@@ -2302,7 +2302,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   y={0}
                   width={svgW}
                   height={totalH}
-                  fill={isCombinedTop ? '#05080f' : '#000000'}
+                  fill="#0a101d"
                 />
 
                 {/* Bottom X-axis line */}
@@ -2311,12 +2311,30 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   y1={xAxisY}
                   x2={plotRight}
                   y2={xAxisY}
-                  stroke="#4b5563"
+                  stroke="#1e293b"
                   strokeWidth="1"
                 />
 
                 <g clipPath={`url(#${priceClipId})`}>
-                  {/* Bold Triggered CISD Horizontal Lines (matching user screenshots) */}
+                  {/* Subtle horizontal price gridlines */}
+                  {priceTickRatios.map((ratio, idx) => {
+                    const y = 18 + ratio * (priceH - 34);
+                    return (
+                      <line
+                        key={`m15-grid-${idx}`}
+                        x1={plotLeft}
+                        y1={y}
+                        x2={plotRight}
+                        y2={y}
+                        stroke="#162238"
+                        strokeWidth="1"
+                        strokeDasharray="2 4"
+                        opacity={0.75}
+                      />
+                    );
+                  })}
+
+                  {/* Bold Triggered CISD Horizontal Lines */}
                   {visibleSegments.map((seg, segIdx) => {
                     const yLvl = priceToY(seg.level);
                     const xOriginCenter = plotLeft + 6 + seg.visStart * slotW + slotW / 2;
@@ -2324,7 +2342,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                     const x1 = xOriginCenter - candleW * 0.4;
                     const x2 = xTriggerCenter + candleW * 0.4;
                     const lineColor =
-                      seg.triggeredDirection === 'SELL' ? '#ff7e1a' : '#22e53b';
+                      seg.triggeredDirection === 'SELL' ? '#fb923c' : '#34d399';
                     const isLatest = segIdx === visibleSegments.length - 1;
 
                     return (
@@ -2335,21 +2353,21 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                         x2={x2}
                         y2={yLvl}
                         stroke={lineColor}
-                        strokeWidth="3.2"
+                        strokeWidth="3"
                         strokeLinecap="round"
-                        opacity={isLatest ? 0.98 : 0.72}
+                        opacity={isLatest ? 0.96 : 0.72}
                       />
                     );
                   })}
 
-                  {/* Active Watching (Untriggered) CISD Lines so trader sees exact live break level */}
+                  {/* Active Watching (Untriggered) CISD Lines */}
                   {activeWatchSegments.map((watch) => {
                     const yLvl = priceToY(watch.level);
                     const xOriginCenter = plotLeft + 6 + watch.visStart * slotW + slotW / 2;
                     const xEndCenter = plotLeft + 6 + watch.visEnd * slotW + slotW / 2;
                     const x1 = xOriginCenter - candleW * 0.4;
                     const x2 = Math.min(plotRight - 4, xEndCenter + slotW * 3.5);
-                    const lineColor = watch.direction === 'SELL' ? '#ff7e1a' : '#22e53b';
+                    const lineColor = watch.direction === 'SELL' ? '#fb923c' : '#34d399';
                     const labelText = watch.direction === 'SELL' ? 'รอ CISD ลง' : 'รอ CISD ขึ้น';
 
                     return (
@@ -2360,9 +2378,9 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                           x2={x2}
                           y2={yLvl}
                           stroke={lineColor}
-                          strokeWidth={watch.isTesting ? '2.4' : '1.6'}
+                          strokeWidth={watch.isTesting ? '2.3' : '1.5'}
                           strokeDasharray="5 4"
-                          opacity={watch.isTesting ? 1 : 0.88}
+                          opacity={watch.isTesting ? 0.98 : 0.85}
                         />
                         <text
                           x={x2 + 5}
@@ -2378,12 +2396,12 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                     );
                   })}
 
-                  {/* Batched Candlesticks (4 SVG paths total) + Hover */}
+                  {/* Batched Candlesticks (Soft Modern Blue & Silver-Slate) + Hover */}
                   {candlePaths.bullWicksD && (
                     <path
                       d={candlePaths.bullWicksD}
                       fill="none"
-                      stroke="#38bdf8"
+                      stroke="#60a5fa"
                       strokeWidth="1"
                       shapeRendering="optimizeSpeed"
                     />
@@ -2392,7 +2410,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                     <path
                       d={candlePaths.bearWicksD}
                       fill="none"
-                      stroke="#e5e7eb"
+                      stroke="#94a3b8"
                       strokeWidth="1"
                       shapeRendering="optimizeSpeed"
                     />
@@ -2400,14 +2418,14 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   {candlePaths.bullBodiesD && (
                     <path
                       d={candlePaths.bullBodiesD}
-                      fill="#1e88e5"
+                      fill="#3b82f6"
                       shapeRendering="optimizeSpeed"
                     />
                   )}
                   {candlePaths.bearBodiesD && (
                     <path
                       d={candlePaths.bearBodiesD}
-                      fill="#e5e7eb"
+                      fill="#cbd5e1"
                       shapeRendering="optimizeSpeed"
                     />
                   )}
@@ -2419,7 +2437,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                         y1={0}
                         x2={plotLeft + 6 + hoveredIdx * slotW + slotW / 2}
                         y2={xAxisY}
-                        stroke="#525252"
+                        stroke="#475569"
                         strokeWidth="1"
                         strokeDasharray="3 3"
                       />
@@ -2428,26 +2446,26 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                         y1={priceToY(visibleBars[hoveredIdx].close)}
                         x2={plotRight}
                         y2={priceToY(visibleBars[hoveredIdx].close)}
-                        stroke="#525252"
+                        stroke="#475569"
                         strokeWidth="1"
                         strokeDasharray="3 3"
                       />
                     </g>
                   )}
 
-                  {/* Current Running Price Line (Single Clean Gray Line, No Spread) */}
+                  {/* Current Running Price Line */}
                   <line
                     x1={plotLeft}
                     y1={latestCloseY}
                     x2={svgW}
                     y2={latestCloseY}
-                    stroke="#737373"
+                    stroke="#64748b"
                     strokeWidth="1"
-                    opacity={0.95}
+                    opacity={0.8}
                   />
                 </g>
 
-                {/* Precomputed X-axis ticks + MT5 timestamp */}
+                {/* Precomputed X-axis ticks + timestamp */}
                 {xTicks.map((t) => (
                   <g key={t.key}>
                     <line
@@ -2455,7 +2473,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                       y1={xAxisY}
                       x2={t.xCenter}
                       y2={xAxisY + 4}
-                      stroke="#525252"
+                      stroke="#334155"
                       strokeWidth="1"
                     />
                     <text
@@ -2463,7 +2481,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                       y={xAxisY + 18}
                       textAnchor="middle"
                       fontSize="11.5"
-                      fill="#9ca3af"
+                      fill="#94a3b8"
                       className="font-sans tabular-nums"
                     >
                       {t.label}
@@ -2471,17 +2489,18 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   </g>
                 ))}
 
-                {/* Top-left MT5 Watermark */}
+                {/* Top-left Watermark */}
                 <text
                   x={plotLeft + 8}
                   y={22}
                   fontSize="14"
                   fontWeight="700"
-                  fill="#1e88e5"
+                  fill="#38bdf8"
+                  opacity={0.9}
                   className="font-sans"
                 >
                   {spec.brokerLabel}
-                  <tspan fill="#9ca3af" fontWeight="400" fontSize="13">
+                  <tspan fill="#94a3b8" fontWeight="400" fontSize="13">
                     {' '}
                     ▾ {activeTimeframe} (CISD)
                   </tspan>
@@ -2490,7 +2509,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   x={plotLeft + 8}
                   y={39}
                   fontSize="12.5"
-                  fill="#9ca3af"
+                  fill="#64748b"
                   className="font-sans"
                 >
                   {spec.label}
@@ -2561,14 +2580,14 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 y={0}
                 width={priceAxisSvgW}
                 height={totalH}
-                fill={isCombinedTop ? '#05080f' : '#000000'}
+                fill="#0a101d"
               />
               <line
                 x1={0.5}
                 y1={0}
                 x2={0.5}
                 y2={xAxisY}
-                stroke="#3a3a3a"
+                stroke="#1e293b"
                 strokeWidth="1"
               />
               <line
@@ -2576,7 +2595,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 y1={xAxisY}
                 x2={priceAxisSvgW}
                 y2={xAxisY}
-                stroke="#4b5563"
+                stroke="#1e293b"
                 strokeWidth="1"
               />
               {priceTickRatios.map((ratio, idx) => {
@@ -2591,14 +2610,14 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                       y1={y}
                       x2={4.5}
                       y2={y}
-                      stroke="#525252"
+                      stroke="#334155"
                       strokeWidth="1"
                     />
                     <text
                       x={7.5}
                       y={y + 4}
                       fontSize="12"
-                      fill="#9ca3af"
+                      fill="#94a3b8"
                       className="font-mono tabular-nums"
                     >
                       {priceVal.toFixed(spec.digits)}
@@ -2619,17 +2638,17 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   y={0}
                   width={priceAxisSvgW - 3}
                   height={33}
-                  rx={0}
-                  fill="#404040"
-                  stroke="#525252"
-                  strokeWidth="0.75"
+                  rx={3}
+                  fill="#172338"
+                  stroke="#3b5278"
+                  strokeWidth="0.9"
                 />
                 <text
                   x={5}
                   y={14}
                   fontSize="12"
-                  fontWeight="500"
-                  fill="#ffffff"
+                  fontWeight="600"
+                  fill="#f8fafc"
                   className="font-mono tabular-nums"
                 >
                   {latestClosedBar.close.toFixed(spec.digits)}
