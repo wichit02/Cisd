@@ -83,9 +83,11 @@ export interface T01StateSnapshot {
   m15StandaloneAlerts: boolean;
 }
 
+type StochTimeframe = 'M15' | 'M5' | 'M1';
+
 interface StochM1FeedResult {
   symbol: TradingSymbol;
-  timeframe: 'M5';
+  timeframe: StochTimeframe;
   source: string;
   feedProvider?: 'xm_bridge' | 'cfd_ws' | 'yahoo_fallback';
   brokerSymbol?: string;
@@ -2940,6 +2942,23 @@ function getCfdStreamM5Bars(symbol: TradingSymbol): StreamOhlcBar[] {
   return [...st.barsM1.values()].sort((a, b) => a.tsSec - b.tsSec);
 }
 
+function getCfdStreamWprBars(symbol: TradingSymbol, timeframe: StochTimeframe): StreamOhlcBar[] {
+  const st = cfdStreamBySymbol[symbol];
+  if (timeframe === 'M15') {
+    if (st.barsM15.size >= 14) {
+      return [...st.barsM15.values()].sort((a, b) => a.tsSec - b.tsSec);
+    }
+    if (st.barsM5.size >= 42) {
+      return [...st.barsM5.values()].sort((a, b) => a.tsSec - b.tsSec);
+    }
+    return [...st.barsM1.values()].sort((a, b) => a.tsSec - b.tsSec);
+  }
+  if (timeframe === 'M1') {
+    return [...st.barsM1.values()].sort((a, b) => a.tsSec - b.tsSec);
+  }
+  return getCfdStreamM5Bars(symbol);
+}
+
 async function getLiveCisdFeed(
   symbol: TradingSymbol,
   timeframe: CisdTimeframe = 'M15',
@@ -3026,6 +3045,7 @@ async function getLiveM15Feed(symbol: TradingSymbol): Promise<M15MarketFeedResul
 
 function buildStochM1FeedFromBars(params: {
   symbol: TradingSymbol;
+  timeframe?: StochTimeframe;
   rawBars: StreamOhlcBar[];
   source: string;
   feedProvider: 'xm_bridge' | 'cfd_ws' | 'yahoo_fallback';
@@ -3033,11 +3053,20 @@ function buildStochM1FeedFromBars(params: {
   livePrice?: number;
   livePriceTsSec?: number;
 }): StochM1FeedResult | null {
-  const { symbol, rawBars, source, feedProvider, brokerSymbol, livePrice, livePriceTsSec } = params;
+  const {
+    symbol,
+    timeframe = 'M5',
+    rawBars,
+    source,
+    feedProvider,
+    brokerSymbol,
+    livePrice,
+    livePriceTsSec,
+  } = params;
   if (rawBars.length < 14) return null;
 
   const mapping = YAHOO_SYMBOL_MAP[symbol];
-  const bucketSec = 300; // M5 (5-minute XM-aligned bars)
+  const bucketSec = timeframe === 'M15' ? 900 : timeframe === 'M1' ? 60 : 300;
 
   const byBucket = new Map<number, StreamOhlcBar>();
   for (const b of rawBars) {
@@ -3118,13 +3147,15 @@ function buildStochM1FeedFromBars(params: {
   const latestBarTs = new Date(detected.bars[detected.bars.length - 1].timestampIso).getTime();
   const ageMinutes = (Date.now() - latestBarTs) / 60000;
   const marketState =
-    feedProvider === 'xm_bridge' || ageMinutes <= 15 ? 'LIVE' : 'MARKET CLOSED';
+    feedProvider === 'xm_bridge' || ageMinutes <= (timeframe === 'M15' ? 35 : 15)
+      ? 'LIVE'
+      : 'MARKET CLOSED';
 
   const symState = getOrCreateT01State(symbol);
 
   return {
     symbol,
-    timeframe: 'M5',
+    timeframe,
     source,
     feedProvider,
     brokerSymbol,
@@ -3134,8 +3165,8 @@ function buildStochM1FeedFromBars(params: {
     fetchedAt: new Date().toISOString(),
     bars: detected.bars,
     currentSide: detected.currentSide,
-    serverLastSide: symState.stochM1LastSide,
-    serverLastAlertBarIso: symState.stochM1LastAlertBarIso,
+    serverLastSide: timeframe === 'M5' ? symState.stochM1LastSide : null,
+    serverLastAlertBarIso: timeframe === 'M5' ? symState.stochM1LastAlertBarIso : null,
     latestStochK: detected.latestStochK,
     latestClosedStochK: detected.latestClosedStochK,
     lastSwitchInfo: detected.lastSwitchInfo,
@@ -3143,11 +3174,16 @@ function buildStochM1FeedFromBars(params: {
   };
 }
 
-async function fetchYahooStochM1(symbol: TradingSymbol): Promise<StochM1FeedResult> {
+async function fetchYahooStochM1(
+  symbol: TradingSymbol,
+  timeframe: StochTimeframe = 'M5'
+): Promise<StochM1FeedResult> {
   const mapping = YAHOO_SYMBOL_MAP[symbol];
+  const yahooInterval = timeframe === 'M15' ? '15m' : timeframe === 'M1' ? '1m' : '5m';
+  const yahooRange = timeframe === 'M1' ? '2d' : '5d';
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
     mapping.ticker
-  )}?interval=5m&range=5d&includePrePost=true`;
+  )}?interval=${yahooInterval}&range=${yahooRange}&includePrePost=true`;
 
   const calibration =
     symbol === 'US100'
@@ -3167,7 +3203,7 @@ async function fetchYahooStochM1(symbol: TradingSymbol): Promise<StochM1FeedResu
   ]);
 
   if (!res.ok) {
-    throw new Error(`Market feed M5 HTTP ${res.status}`);
+    throw new Error(`Market feed ${timeframe} HTTP ${res.status}`);
   }
 
   const json = (await res.json()) as any;
@@ -3185,7 +3221,7 @@ async function fetchYahooStochM1(symbol: TradingSymbol): Promise<StochM1FeedResu
   const lows: Array<number | null> = quote.low || [];
   const closes: Array<number | null> = quote.close || [];
 
-  const bucketSec = 300;
+  const bucketSec = timeframe === 'M15' ? 900 : timeframe === 'M1' ? 60 : 300;
   const buckets = new Map<
     number,
     { utcTs: number; xmTs: number; open: number; high: number; low: number; close: number }
@@ -3284,38 +3320,51 @@ async function fetchYahooStochM1(symbol: TradingSymbol): Promise<StochM1FeedResu
 
   const built = buildStochM1FeedFromBars({
     symbol,
+    timeframe,
     rawBars: sorted,
-    source: `XM ${mapping.brokerLabel} M5 Fallback`,
+    source: `XM ${mapping.brokerLabel} ${timeframe} Fallback`,
     feedProvider: 'yahoo_fallback',
     livePrice,
     livePriceTsSec,
   });
 
   if (!built) {
-    throw new Error('ข้อมูล M5 ไม่เพียงพอสำหรับคำนวณ Williams %R (14)');
+    throw new Error(`ข้อมูล ${timeframe} ไม่เพียงพอสำหรับคำนวณ Williams %R (14)`);
   }
   return built;
 }
 
 async function getLiveStochM1Feed(
   symbol: TradingSymbol,
-  forceFresh = false
+  forceFresh = false,
+  timeframe: StochTimeframe = 'M5'
 ): Promise<StochM1FeedResult> {
   const mapping = YAHOO_SYMBOL_MAP[symbol];
   const xmBridge = xmBridgeBySymbol[symbol];
   const cfdStream = cfdStreamBySymbol[symbol];
 
   if (isXmBridgeActive(symbol)) {
-    const rawBridgeM5 =
-      xmBridge.barsByTf.M5.length >= 14
+    const rawBridgeBars =
+      timeframe === 'M15'
+        ? xmBridge.barsByTf.M15.length >= 14
+          ? xmBridge.barsByTf.M15
+          : xmBridge.barsByTf.M5.length >= 42
+          ? xmBridge.barsByTf.M5
+          : []
+        : timeframe === 'M1'
+        ? xmBridge.barsByTf.M1.length >= 14
+          ? xmBridge.barsByTf.M1
+          : []
+        : xmBridge.barsByTf.M5.length >= 14
         ? xmBridge.barsByTf.M5
         : xmBridge.barsByTf.M1.length >= 70
         ? xmBridge.barsByTf.M1
         : [];
-    if (rawBridgeM5.length > 0) {
+    if (rawBridgeBars.length > 0) {
       const bridgeFeed = buildStochM1FeedFromBars({
         symbol,
-        rawBars: rawBridgeM5,
+        timeframe,
+        rawBars: rawBridgeBars,
         source: `XM MT5 Live Bridge (${xmBridge.symbol})`,
         feedProvider: 'xm_bridge',
         brokerSymbol: xmBridge.symbol,
@@ -3326,14 +3375,15 @@ async function getLiveStochM1Feed(
     }
   }
 
-  const cfdM5Bars = getCfdStreamM5Bars(symbol);
-  if (cfdM5Bars.length >= 14) {
+  const cfdBars = getCfdStreamWprBars(symbol, timeframe);
+  if (cfdBars.length >= 14) {
     const cfdLivePrice = cfdStream.lastBid > 0 ? cfdStream.lastBid : cfdStream.lastPrice;
     const nowSec = Math.floor(Date.now() / 1000);
     const liveStreamFresh = cfdStream.connected && Date.now() - cfdStream.lastTickMs <= 20000;
     const cfdFeed = buildStochM1FeedFromBars({
       symbol,
-      rawBars: cfdM5Bars,
+      timeframe,
+      rawBars: cfdBars,
       source: `MT5 Forex CFD · ${mapping.label} (${cfdStream.activeBrokerSymbol})`,
       feedProvider: 'cfd_ws',
       brokerSymbol: cfdStream.activeBrokerSymbol,
@@ -3348,8 +3398,8 @@ async function getLiveStochM1Feed(
     if (cfdFeed) return cfdFeed;
   }
 
-  const cacheKey = `${symbol}:M5`;
-  const bucketMs = 5 * 60 * 1000;
+  const cacheKey = `${symbol}:${timeframe}`;
+  const bucketMs = (timeframe === 'M15' ? 15 : timeframe === 'M1' ? 1 : 5) * 60 * 1000;
   const nowMs = Date.now();
   const cached = stochFeedCache.get(cacheKey);
   if (
@@ -3361,13 +3411,13 @@ async function getLiveStochM1Feed(
     const symState = getOrCreateT01State(symbol);
     return {
       ...cached.data,
-      serverLastSide: symState.stochM1LastSide,
-      serverLastAlertBarIso: symState.stochM1LastAlertBarIso,
+      serverLastSide: timeframe === 'M5' ? symState.stochM1LastSide : null,
+      serverLastAlertBarIso: timeframe === 'M5' ? symState.stochM1LastAlertBarIso : null,
       t01State: getT01StateSnapshot(symbol),
     };
   }
 
-  const data = await fetchYahooStochM1(symbol);
+  const data = await fetchYahooStochM1(symbol, timeframe);
   const fetchedAtMs = Date.now();
   stochFeedCache.set(cacheKey, {
     expiresAt: fetchedAtMs + 2000,
@@ -4599,17 +4649,26 @@ async function startServer() {
 
   app.get('/api/market/stoch', async (req, res) => {
     const rawSymbol = String(req.query.symbol || 'US100').toUpperCase();
+    const rawTf = String(req.query.tf || 'M5').toUpperCase();
     const forceFresh = req.query.fresh === '1';
     if (!(rawSymbol in YAHOO_SYMBOL_MAP)) {
       res.status(400).json({ error: 'ไม่รองรับสินทรัพย์นี้' });
       return;
     }
+    if (rawTf !== 'M15' && rawTf !== 'M5' && rawTf !== 'M1') {
+      res.status(400).json({ error: 'รองรับเฉพาะ Timeframe M15, M5 และ M1' });
+      return;
+    }
     try {
-      const data = await getLiveStochM1Feed(rawSymbol as TradingSymbol, forceFresh);
+      const data = await getLiveStochM1Feed(
+        rawSymbol as TradingSymbol,
+        forceFresh,
+        rawTf as StochTimeframe
+      );
       res.json(data);
     } catch (err: any) {
       res.status(502).json({
-        error: err?.message || 'ไม่สามารถดึงข้อมูลกราฟ WPR(14) M5 ได้ในขณะนี้',
+        error: err?.message || `ไม่สามารถดึงข้อมูลกราฟ WPR(14) ${rawTf} ได้ในขณะนี้`,
       });
     }
   });
