@@ -1888,7 +1888,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       {simNoticeToast && (
         <div
           className={`${
-            isCombinedBottom ? 'order-2 ' : ''
+            isStacked ? 'order-2 ' : ''
           }flex items-center justify-between gap-3 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-950/45 px-4 py-2.5 text-xs font-medium text-sky-900 dark:text-sky-200`}
         >
           <span>{simNoticeToast}</span>
@@ -1906,7 +1906,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       {alertToast && (
         <div
           className={`${
-            isCombinedBottom ? 'order-2 ' : ''
+            isStacked ? 'order-2 ' : ''
           }relative rounded-2xl border px-4 py-3.5 text-xs shadow-sm ${
             alertToast.side === 'ABOVE_50'
               ? 'border-emerald-500/35 bg-[#1b2836] text-slate-100'
@@ -1998,7 +1998,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       {liveError && feedMode === 'live' && (
         <div
           className={`${
-            isCombinedBottom ? 'order-2 ' : ''
+            isStacked ? 'order-2 ' : ''
           }rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/45 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200`}
         >
           {liveError}
