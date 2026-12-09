@@ -125,14 +125,14 @@ export default function App() {
     return params.get('view') === 'web';
   });
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
+    if (typeof window === 'undefined') return true;
     try {
-      return (
-        window.localStorage.getItem('cst-theme') === 'dark' ||
-        document.documentElement.classList.contains('dark')
-      );
+      const saved = window.localStorage.getItem('cst-theme');
+      if (saved === 'light') return false;
+      if (saved === 'dark') return true;
+      return true;
     } catch {
-      return false;
+      return true;
     }
   });
 
@@ -141,7 +141,7 @@ export default function App() {
     document.documentElement.classList.toggle('dark', isDarkMode);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDarkMode ? '#070b14' : '#ffffff');
+      metaTheme.setAttribute('content', isDarkMode ? '#060a13' : '#f6f8fb');
     }
     try {
       window.localStorage.setItem('cst-theme', isDarkMode ? 'dark' : 'light');
@@ -313,7 +313,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen flex flex-col bg-[#f6f8fb] text-slate-900 dark:bg-[#070b14] dark:text-slate-100 transition-colors duration-200">
+      <div className="min-h-screen flex flex-col bg-[#f6f8fb] text-slate-900 dark:bg-[#060a13] dark:text-slate-100 transition-colors duration-200">
         {/* Studio Top Bar: hidden on deployed online web view to match clean live UI */}
         {!isWebMode && (
           <header className="border-b border-slate-200/80 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] transition-colors duration-200">
@@ -502,13 +502,13 @@ export default function App() {
                 activeSection === 'm1' ||
                 activeSection === 'mtf') && (
                 <div className="w-full sm:w-auto">
-                  <div className="grid grid-cols-6 gap-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-1 sm:inline-flex sm:items-center">
+                  <div className="grid grid-cols-6 gap-1 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-100/90 dark:bg-[#0c1322] p-1 sm:inline-flex sm:items-center shadow-xs">
                     <button
                       type="button"
                       onClick={() => setActiveSection('t01')}
-                      className={`col-span-2 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-2 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 't01'
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
@@ -517,9 +517,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('h4')}
-                      className={`col-span-2 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-2 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 'h4'
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
@@ -528,9 +528,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('m15')}
-                      className={`col-span-2 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-2 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 'm15'
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
@@ -539,9 +539,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('m1')}
-                      className={`col-span-3 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-3 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 'm1'
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
@@ -550,9 +550,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('mtf')}
-                      className={`col-span-3 h-9 rounded-lg px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-3 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 'mtf'
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
@@ -574,12 +574,12 @@ export default function App() {
                 aria-pressed={isDarkMode}
                 aria-label={isDarkMode ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดกลางคืน (Dark Mode)'}
                 title={isDarkMode ? 'โหมดสว่าง' : 'โหมดกลางคืน'}
-                className={`ml-auto items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1525] text-slate-700 dark:text-slate-200 shrink-0 shadow-2xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/90 focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                className={`ml-auto items-center justify-center rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0c1322] text-slate-700 dark:text-slate-200 shrink-0 shadow-2xs transition-colors hover:bg-slate-50 dark:hover:bg-[#141f35] focus-visible:outline-2 focus-visible:outline-sky-500 ${
                   isWebMode ? 'hidden sm:inline-flex h-[46px] w-[46px]' : 'inline-flex h-9 w-9'
                 }`}
               >
                 {isDarkMode ? (
-                  <Sun className="h-4 w-4 text-amber-400" />
+                  <Sun className="h-4 w-4 text-amber-300" />
                 ) : (
                   <Moon className="h-4 w-4 text-slate-600 dark:text-slate-300" />
                 )}
@@ -597,7 +597,7 @@ export default function App() {
               <div
                 role="tablist"
                 aria-label="เลือกสินทรัพย์"
-                className={`rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1525] p-1 shadow-2xs ${
+                className={`rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0c1322] p-1 shadow-2xs ${
                   isWebMode
                     ? 'grid flex-1 grid-cols-3 gap-1 sm:inline-flex sm:flex-initial sm:items-center'
                     : 'inline-flex flex-wrap items-center gap-1'
@@ -613,10 +613,10 @@ export default function App() {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setSelectedSymbol(sym)}
-                      className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
+                      className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-3.5 text-[13px] font-semibold whitespace-nowrap transition-all ${
                         isActive
-                          ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-slate-100'
+                          ? 'bg-slate-900 dark:bg-sky-500/20 text-white dark:text-sky-200 dark:ring-1 dark:ring-sky-400/40 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       <span>{sym}</span>
@@ -624,7 +624,7 @@ export default function App() {
                         <span
                           className={`text-[11px] font-medium ${
                             isActive
-                              ? 'text-slate-200 dark:text-blue-100'
+                              ? 'text-slate-200 dark:text-sky-200/80'
                               : 'text-slate-400 dark:text-slate-500'
                           }`}
                         >
@@ -643,10 +643,10 @@ export default function App() {
                   aria-pressed={isDarkMode}
                   aria-label={isDarkMode ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดกลางคืน (Dark Mode)'}
                   title={isDarkMode ? 'โหมดสว่าง' : 'โหมดกลางคืน'}
-                  className="inline-flex sm:hidden h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1525] text-slate-700 dark:text-slate-200 shadow-2xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/90 focus-visible:outline-2 focus-visible:outline-blue-600"
+                  className="inline-flex sm:hidden h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0c1322] text-slate-700 dark:text-slate-200 shadow-2xs transition-colors hover:bg-slate-50 dark:hover:bg-[#141f35] focus-visible:outline-2 focus-visible:outline-sky-500"
                 >
                   {isDarkMode ? (
-                    <Sun className="h-4 w-4 text-amber-400" />
+                    <Sun className="h-4 w-4 text-amber-300" />
                   ) : (
                     <Moon className="h-4 w-4 text-slate-600 dark:text-slate-300" />
                   )}
