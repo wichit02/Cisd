@@ -1557,11 +1557,28 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const wprClosedAndForming = useMemo<{
     closedPoints: string;
     formingSegment: { x1: number; y1: number; x2: number; y2: number } | null;
+    extremeBezelD: string;
+    above20RingD: string;
+    below80RingD: string;
+    extremeCoreD: string;
   }>(() => {
     const closedPts: string[] = [];
+    const bezelCmds: string[] = [];
+    const above20Cmds: string[] = [];
+    const below80Cmds: string[] = [];
+    const coreCmds: string[] = [];
     let lastClosedCoord: { x: number; y: number } | null = null;
     let formingSegment: { x1: number; y1: number; x2: number; y2: number } | null = null;
     const lastIdx = visibleBars.length - 1;
+
+    const rBezel = Math.max(2.2, Math.min(3.25, slotW * 0.45));
+    const rRing = Math.max(1.6, rBezel - 0.55);
+    const rCore = Math.max(0.85, rRing * 0.54);
+    const circlePath = (cx: number, cy: number, r: number) => {
+      const rS = r.toFixed(2);
+      const dS = (r * 2).toFixed(2);
+      return `M${(cx - r).toFixed(2)},${cy.toFixed(2)}a${rS},${rS} 0 1,0 ${dS},0a${rS},${rS} 0 1,0 -${dS},0`;
+    };
 
     for (let idx = 0; idx < visibleBars.length; idx++) {
       const b = visibleBars[idx];
@@ -1571,6 +1588,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (idx < lastIdx) {
         closedPts.push(`${xCenter.toFixed(1)},${y.toFixed(1)}`);
         lastClosedCoord = { x: xCenter, y };
+        if (b.stochK > -20) {
+          bezelCmds.push(circlePath(xCenter, y, rBezel));
+          above20Cmds.push(circlePath(xCenter, y, rRing));
+          coreCmds.push(circlePath(xCenter, y, rCore));
+        } else if (b.stochK < -80) {
+          bezelCmds.push(circlePath(xCenter, y, rBezel));
+          below80Cmds.push(circlePath(xCenter, y, rRing));
+          coreCmds.push(circlePath(xCenter, y, rCore));
+        }
       } else if (lastClosedCoord) {
         formingSegment = {
           x1: lastClosedCoord.x,
@@ -1586,6 +1612,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return {
       closedPoints: closedPts.join(' '),
       formingSegment,
+      extremeBezelD: bezelCmds.join(''),
+      above20RingD: above20Cmds.join(''),
+      below80RingD: below80Cmds.join(''),
+      extremeCoreD: coreCmds.join(''),
     };
   }, [visibleBars, plotLeft, slotW, stochTopY, stochH]);
 
@@ -2502,6 +2532,36 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     stroke="#c084fc"
                     strokeWidth="2.4"
                     strokeLinecap="round"
+                  />
+                )}
+
+                {/* Closed Extreme Markers: Special Small Jewel Dots (> -20 / 80 & < -80 / 20) */}
+                {wprClosedAndForming.extremeBezelD && (
+                  <path
+                    d={wprClosedAndForming.extremeBezelD}
+                    fill="#0a101d"
+                    shapeRendering="geometricPrecision"
+                  />
+                )}
+                {wprClosedAndForming.above20RingD && (
+                  <path
+                    d={wprClosedAndForming.above20RingD}
+                    fill="#34d399"
+                    shapeRendering="geometricPrecision"
+                  />
+                )}
+                {wprClosedAndForming.below80RingD && (
+                  <path
+                    d={wprClosedAndForming.below80RingD}
+                    fill="#fb923c"
+                    shapeRendering="geometricPrecision"
+                  />
+                )}
+                {wprClosedAndForming.extremeCoreD && (
+                  <path
+                    d={wprClosedAndForming.extremeCoreD}
+                    fill="#f8fafc"
+                    shapeRendering="geometricPrecision"
                   />
                 )}
 
