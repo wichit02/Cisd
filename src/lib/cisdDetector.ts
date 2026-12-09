@@ -352,3 +352,202 @@ export function detectCisdOnBars(
     lastSignalInfo,
   };
 }
+
+export interface M15CandleForceAnalysis {
+  winner: 'BUY' | 'SELL' | 'TIE';
+  pct: number;
+  winnerLabel: string;
+  reason: string;
+  buyScore: number;
+  sellScore: number;
+}
+
+export function analyzeM15CandleForce(
+  bars: M15CisdBar[],
+  targetIdx: number
+): M15CandleForceAnalysis {
+  const bar = bars[targetIdx];
+  if (!bar) {
+    return {
+      winner: 'TIE',
+      pct: 50,
+      winnerLabel: 'สูสี',
+      reason: 'รอข้อมูลแท่งเทียน',
+      buyScore: 1,
+      sellScore: 1,
+    };
+  }
+
+  const prev = targetIdx > 0 ? bars[targetIdx - 1] : null;
+  const range = Math.max(bar.high - bar.low, 1e-9);
+  const body = Math.abs(bar.close - bar.open);
+  const bodyTop = Math.max(bar.open, bar.close);
+  const bodyBot = Math.min(bar.open, bar.close);
+  const upperWick = Math.max(0, bar.high - bodyTop);
+  const lowerWick = Math.max(0, bodyBot - bar.low);
+  const bodyRatio = body / range;
+  const upperRatio = upperWick / range;
+  const lowerRatio = lowerWick / range;
+  const closePos = (bar.close - bar.low) / range;
+
+  const isBull = bar.close > bar.open;
+  const isBear = bar.close < bar.open;
+
+  let buyScore = 2.0;
+  let sellScore = 2.0;
+
+  interface ReasonCandidate {
+    side: 'BUY' | 'SELL';
+    weight: number;
+    text: string;
+  }
+  const reasons: ReasonCandidate[] = [];
+
+  // 1. CISD confirmation
+  if (bar.closedAboveCisd || bar.cisdSignal === 'BUY') {
+    buyScore += 2.6;
+    reasons.push({ side: 'BUY', weight: 3.3, text: 'ปิดเหนือ CISD' });
+  } else if (bar.closedBelowCisd || bar.cisdSignal === 'SELL') {
+    sellScore += 2.6;
+    reasons.push({ side: 'SELL', weight: 3.3, text: 'ปิดต่ำกว่า CISD' });
+  }
+
+  // 2. Prior High/Low Breakout, Liquidity Sweeps & Engulfing
+  if (prev) {
+    const prevBody = Math.abs(prev.close - prev.open);
+    const prevTop = Math.max(prev.open, prev.close);
+    const prevBot = Math.min(prev.open, prev.close);
+    const isBullEngulf =
+      isBull && bodyTop >= prevTop && bodyBot <= prevBot && body > prevBody * 1.05;
+    const isBearEngulf =
+      isBear && bodyTop >= prevTop && bodyBot <= prevBot && body > prevBody * 1.05;
+
+    if (isBullEngulf) {
+      buyScore += 2.2;
+      reasons.push({ side: 'BUY', weight: 2.95, text: 'กลืนกินฝั่งซื้อ' });
+    } else if (isBearEngulf) {
+      sellScore += 2.2;
+      reasons.push({ side: 'SELL', weight: 2.95, text: 'กลืนกินฝั่งขาย' });
+    }
+
+    if (bar.high > prev.high && bar.close <= prev.high && (!isBearEngulf || upperWick > body * 0.5)) {
+      const rejectStrength = isBear || upperRatio >= 0.28 ? 2.1 : 1.5;
+      sellScore += rejectStrength;
+      reasons.push({ side: 'SELL', weight: isBearEngulf ? 2.5 : 2.9, text: 'กวาด High กดลง' });
+    } else if (bar.close > prev.high) {
+      buyScore += 2.0;
+      reasons.push({ side: 'BUY', weight: 2.75, text: 'ปิดทะลุ High แท่งก่อน' });
+    }
+
+    if (bar.low < prev.low && bar.close >= prev.low && (!isBullEngulf || lowerWick > body * 0.5)) {
+      const bounceStrength = isBull || lowerRatio >= 0.28 ? 2.1 : 1.5;
+      buyScore += bounceStrength;
+      reasons.push({ side: 'BUY', weight: isBullEngulf ? 2.5 : 2.9, text: 'กวาด Low ดึงขึ้น' });
+    } else if (bar.close < prev.low) {
+      sellScore += 2.0;
+      reasons.push({ side: 'SELL', weight: 2.75, text: 'ปิดหลุด Low แท่งก่อน' });
+    }
+
+    if (bar.close > prev.close && bodyRatio >= 0.35) {
+      buyScore += 0.45;
+    } else if (bar.close < prev.close && bodyRatio >= 0.35) {
+      sellScore += 0.45;
+    }
+  }
+
+  // 4. Wick Rejection & Candle Body Force
+  if (lowerRatio >= 0.34 && lowerWick > upperWick * 1.3) {
+    buyScore += 1.65 + lowerRatio * 1.25;
+    reasons.push({ side: 'BUY', weight: 2.35, text: 'ไส้ล่างดันซื้อ' });
+  }
+  if (upperRatio >= 0.34 && upperWick > lowerWick * 1.3) {
+    sellScore += 1.65 + upperRatio * 1.25;
+    reasons.push({ side: 'SELL', weight: 2.35, text: 'ไส้บนกดขาย' });
+  }
+
+  if (isBull) {
+    buyScore += 0.75 + bodyRatio * 1.1 + Math.max(0, closePos - 0.5) * 0.9;
+    if (bodyRatio >= 0.62) {
+      reasons.push({ side: 'BUY', weight: 1.85, text: 'แรงซื้อคุมแท่ง' });
+    }
+  } else if (isBear) {
+    sellScore += 0.75 + bodyRatio * 1.1 + Math.max(0, 0.5 - closePos) * 0.9;
+    if (bodyRatio >= 0.62) {
+      reasons.push({ side: 'SELL', weight: 1.85, text: 'แรงขายคุมแท่ง' });
+    }
+  }
+
+  // 5. Consecutive Bars Streak
+  let bullStreak = 0;
+  let bearStreak = 0;
+  for (let k = targetIdx; k >= Math.max(0, targetIdx - 5); k--) {
+    const b = bars[k];
+    if (b.close > b.open) {
+      if (bearStreak > 0) break;
+      bullStreak++;
+    } else if (b.close < b.open) {
+      if (bullStreak > 0) break;
+      bearStreak++;
+    } else {
+      break;
+    }
+  }
+  if (bullStreak >= 2) {
+    buyScore += Math.min(2.0, 0.7 + (bullStreak - 1) * 0.45);
+    reasons.push({
+      side: 'BUY',
+      weight: bullStreak >= 3 ? 2.15 : 1.55,
+      text: `แท่งซื้อต่อเนื่อง ${bullStreak} แท่ง`,
+    });
+  }
+  if (bearStreak >= 2) {
+    sellScore += Math.min(2.0, 0.7 + (bearStreak - 1) * 0.45);
+    reasons.push({
+      side: 'SELL',
+      weight: bearStreak >= 3 ? 2.15 : 1.55,
+      text: `แท่งขายต่อเนื่อง ${bearStreak} แท่ง`,
+    });
+  }
+
+  const total = buyScore + sellScore;
+  const buyPct = Math.round((buyScore / total) * 100);
+  const sellPct = 100 - buyPct;
+
+  if (buyPct >= 55) {
+    const bestBuy = reasons
+      .filter((r) => r.side === 'BUY')
+      .sort((a, b) => b.weight - a.weight)[0];
+    return {
+      winner: 'BUY',
+      pct: buyPct,
+      winnerLabel: 'ฝั่งซื้อชนะ',
+      reason: bestBuy?.text ?? 'แรงซื้อเหนือกว่า',
+      buyScore,
+      sellScore,
+    };
+  }
+
+  if (sellPct >= 55) {
+    const bestSell = reasons
+      .filter((r) => r.side === 'SELL')
+      .sort((a, b) => b.weight - a.weight)[0];
+    return {
+      winner: 'SELL',
+      pct: sellPct,
+      winnerLabel: 'ฝั่งขายชนะ',
+      reason: bestSell?.text ?? 'แรงขายเหนือกว่า',
+      buyScore,
+      sellScore,
+    };
+  }
+
+  const tiedBothWicks = upperRatio >= 0.28 && lowerRatio >= 0.28;
+  return {
+    winner: 'TIE',
+    pct: Math.max(buyPct, sellPct),
+    winnerLabel: 'สูสี',
+    reason: tiedBothWicks ? 'ไส้ชนกันสูสี' : 'แรงซื้อขายสมดุล',
+    buyScore,
+    sellScore,
+  };
+}

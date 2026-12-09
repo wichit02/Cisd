@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { SYMBOL_SPECS, type TradingSymbol } from '../lib/aoSimulator';
 import {
+  analyzeM15CandleForce,
   type CisdLevelSegment,
   type CisdTimeframe,
   type LastCisdSignalInfo,
@@ -1196,10 +1197,17 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
     };
   }, [visibleBars, viewBarRange, visibleSegments, activeWatchSegments, spec.basePrice, spec.stepSize, yZoom, yShift]);
 
-  const activeBar =
+  const activeBarIdx =
     hoveredIdx !== null && visibleBars[hoveredIdx]
-      ? visibleBars[hoveredIdx]
-      : visibleBars[visibleBars.length - 1];
+      ? hoveredIdx
+      : Math.max(0, visibleBars.length - 1);
+
+  const activeBar = visibleBars[activeBarIdx];
+
+  const m15CandleForce = useMemo(() => {
+    if (activeTimeframe !== 'M15' || visibleBars.length === 0) return null;
+    return analyzeM15CandleForce(visibleBars, activeBarIdx);
+  }, [activeTimeframe, visibleBars, activeBarIdx]);
 
   const latestClosedBar = visibleBars[visibleBars.length - 1];
 
@@ -2077,25 +2085,56 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               </div>
             </div>
 
-            {/* Top-Right Timeframe + Trend Badge matching screenshot */}
-            <div className="flex shrink-0 items-center gap-2 pt-0.5">
-              <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-[#facc15]">
-                {activeTimeframe}
-              </span>
-              {displayTrend === 'BUY' ? (
-                <span className="inline-flex items-center gap-1 rounded-xl bg-[#15e83a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#051b0a] shadow-xs">
-                  <ArrowUp className="h-4 w-4 stroke-[2.75]" />
-                  <span>ขาขึ้น</span>
+            {/* Top-Right Timeframe + Trend Badge + M15-Only Bar-by-Bar Winner Pill */}
+            <div className="flex shrink-0 flex-col items-end gap-1.5 pt-0.5">
+              <div className="flex items-center gap-2">
+                <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-[#facc15]">
+                  {activeTimeframe}
                 </span>
-              ) : displayTrend === 'SELL' ? (
-                <span className="inline-flex items-center gap-1 rounded-xl bg-[#ff7e1a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#1a0b00] shadow-xs">
-                  <ArrowDown className="h-4 w-4 stroke-[2.75]" />
-                  <span>ขาลง</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-bold leading-none text-neutral-300">
-                  รอแนว
-                </span>
+                {displayTrend === 'BUY' ? (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-[#15e83a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#051b0a] shadow-xs">
+                    <ArrowUp className="h-4 w-4 stroke-[2.75]" />
+                    <span>ขาขึ้น</span>
+                  </span>
+                ) : displayTrend === 'SELL' ? (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-[#ff7e1a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#1a0b00] shadow-xs">
+                    <ArrowDown className="h-4 w-4 stroke-[2.75]" />
+                    <span>ขาลง</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-bold leading-none text-neutral-300">
+                    รอแนว
+                  </span>
+                )}
+              </div>
+
+              {activeTimeframe === 'M15' && m15CandleForce && (
+                <div className="flex flex-col items-end gap-1">
+                  <div
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] sm:text-xs leading-none shadow-xs ${
+                      m15CandleForce.winner === 'BUY'
+                        ? 'border-[#22c55e]/55 bg-[#092b16] text-[#4ade80]'
+                        : m15CandleForce.winner === 'SELL'
+                        ? 'border-[#b93855]/65 bg-[#3a0d19] text-[#fb7185]'
+                        : 'border-slate-700/80 bg-slate-900/90 text-slate-300'
+                    }`}
+                  >
+                    <span className="font-medium text-slate-200">แท่ง/แท่ง:</span>
+                    {m15CandleForce.winner === 'BUY' && (
+                      <ArrowUp className="h-3 w-3 shrink-0 stroke-[2.75]" />
+                    )}
+                    {m15CandleForce.winner === 'SELL' && (
+                      <ArrowDown className="h-3 w-3 shrink-0 stroke-[2.75]" />
+                    )}
+                    <span className="font-bold">{m15CandleForce.winnerLabel}</span>
+                    <span className="font-semibold tabular-nums">
+                      {m15CandleForce.pct}%
+                    </span>
+                  </div>
+                  <span className="text-right text-[11px] font-medium leading-none text-neutral-400">
+                    {m15CandleForce.reason}
+                  </span>
+                </div>
               )}
             </div>
           </div>
