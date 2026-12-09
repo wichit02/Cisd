@@ -512,7 +512,7 @@ export default function App() {
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
-                      M15 + M5
+                      M15 · M5 · M1
                     </button>
                     <button
                       type="button"
@@ -681,14 +681,39 @@ export default function App() {
                 splitRole="combined_top"
               />
               <StochM1ChartView
-                key={`stoch-m1-split-bottom-${selectedSymbol}`}
+                key={`stoch-m15-split-middle-${selectedSymbol}`}
                 symbol={selectedSymbol}
+                timeframe="M15"
+                customPrefix={mql5Config.customPrefix}
+                onSignalDetected={handleSignalDetected}
+                onGoToTelegram={() => setActiveSection('telegram')}
+                telegramSyncedReady={telegramSyncedReady}
+                isWebMode={isWebMode}
+                disableAlerts={true}
+                splitRole="combined_middle"
+              />
+              <StochM1ChartView
+                key={`stoch-m5-split-middle-${selectedSymbol}`}
+                symbol={selectedSymbol}
+                timeframe="M5"
                 customPrefix={mql5Config.customPrefix}
                 onSignalDetected={handleSignalDetected}
                 onGoToTelegram={() => setActiveSection('telegram')}
                 telegramSyncedReady={telegramSyncedReady}
                 isWebMode={isWebMode}
                 disableAlerts={selectedSymbol !== 'US100'}
+                splitRole="combined_middle"
+              />
+              <StochM1ChartView
+                key={`stoch-m1-split-bottom-${selectedSymbol}`}
+                symbol={selectedSymbol}
+                timeframe="M1"
+                customPrefix={mql5Config.customPrefix}
+                onSignalDetected={handleSignalDetected}
+                onGoToTelegram={() => setActiveSection('telegram')}
+                telegramSyncedReady={telegramSyncedReady}
+                isWebMode={isWebMode}
+                disableAlerts={true}
                 splitRole="combined_bottom"
               />
             </div>

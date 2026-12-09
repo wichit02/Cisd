@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -30,6 +30,7 @@ import {
   type LastStochSwitchInfo,
   type StochM1Bar,
   type StochSide,
+  type StochTimeframe,
   updateFormingBarWprOnly,
 } from '../lib/stochDetector';
 import {
@@ -61,14 +62,15 @@ interface StochM1ChartViewProps {
   onGoToTelegram: () => void;
   telegramSyncedReady?: boolean | null;
   isWebMode?: boolean;
-  splitRole?: 'combined_bottom';
+  splitRole?: 'combined_middle' | 'combined_bottom';
   symbol?: TradingSymbol;
+  timeframe?: StochTimeframe;
   disableAlerts?: boolean;
 }
 
 interface LiveStochFeedResponse {
   symbol: TradingSymbol;
-  timeframe: 'M5';
+  timeframe: StochTimeframe;
   source: string;
   feedProvider?: 'xm_bridge' | 'cfd_ws' | 'yahoo_fallback';
   brokerSymbol?: string;
@@ -118,37 +120,39 @@ function formatM5AxisDate(timestampIso: string): string {
   return `${day} ${month} ${hour}:${minute}`;
 }
 
-function formatM5Countdown(): string {
+function formatWprCountdown(bucketSeconds: number): string {
   const nowSec = Math.floor(Date.now() / 1000);
-  const rem = 300 - (nowSec % 300);
-  const display = rem === 300 ? 0 : rem;
+  const rem = bucketSeconds - (nowSec % bucketSeconds);
+  const display = rem === bucketSeconds ? 0 : rem;
   const mins = Math.floor(display / 60);
   const secs = display % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-const LiveM5CountdownText: React.FC = React.memo(() => {
-  const [text, setText] = useState<string>(() => formatM5Countdown());
-  useEffect(() => {
-    setText(formatM5Countdown());
-    const id = window.setInterval(() => {
-      const next = formatM5Countdown();
-      setText((prev) => (prev === next ? prev : next));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
-  return (
-    <text
-      x={5}
-      y={27}
-      fontSize="11.5"
-      fill="#e5e7eb"
-      className="font-mono tabular-nums"
-    >
-      {text}
-    </text>
-  );
-});
+const LiveWprCountdownText: React.FC<{ bucketSeconds: number }> = React.memo(
+  ({ bucketSeconds }) => {
+    const [text, setText] = useState<string>(() => formatWprCountdown(bucketSeconds));
+    useEffect(() => {
+      setText(formatWprCountdown(bucketSeconds));
+      const id = window.setInterval(() => {
+        const next = formatWprCountdown(bucketSeconds);
+        setText((prev) => (prev === next ? prev : next));
+      }, 1000);
+      return () => window.clearInterval(id);
+    }, [bucketSeconds]);
+    return (
+      <text
+        x={5}
+        y={27}
+        fontSize="11.5"
+        fill="#e5e7eb"
+        className="font-mono tabular-nums"
+      >
+        {text}
+      </text>
+    );
+  }
+);
 
 const globalAlertedLiveBarKeys = new Set<string>();
 
@@ -168,16 +172,20 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   isWebMode = false,
   splitRole,
   symbol = 'US100',
+  timeframe = 'M5',
   disableAlerts = false,
 }) => {
+  const reactInstanceId = useId().replace(/:/g, '');
   const isCombinedBottom = splitRole === 'combined_bottom';
-  const alertsDisabled = Boolean(disableAlerts);
+  const isStacked = splitRole === 'combined_middle' || splitRole === 'combined_bottom';
+  const alertsDisabled = Boolean(disableAlerts) || timeframe !== 'M5';
+  const bucketSeconds = timeframe === 'M15' ? 900 : timeframe === 'M1' ? 60 : 300;
   const spec = SYMBOL_SPECS[symbol];
 
   const [feedMode, setFeedMode] = useState<'live' | 'sim'>('live');
   const [directionFilter, setDirectionFilter] = useState<StochM1DirectionFilter>('both');
   const [seriesState, setSeriesState] = useState(() =>
-    generateInitialStochM1Series(symbol)
+    generateInitialStochM1Series(symbol, 360, timeframe)
   );
   const [marketState, setMarketState] = useState<string>('');
   const [isLoadingLive, setIsLoadingLive] = useState(false);
@@ -298,9 +306,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   barsRef.current = seriesState.bars;
 
   useEffect(() => {
+    const bucketMs = bucketSeconds * 1000;
     const id = window.setInterval(() => {
       if (feedMode === 'live') {
-        const currBucket = Math.floor(Date.now() / 300000);
+        const currBucket = Math.floor(Date.now() / bucketMs);
         const prev = prevRolloverBucketRef.current;
         prevRolloverBucketRef.current = currBucket;
         if (prev !== null && currBucket !== prev) {
@@ -314,7 +323,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [feedMode]);
+  }, [feedMode, bucketSeconds]);
 
   const stopAudioAndTimer = () => {
     stop10SecondSound();
@@ -384,6 +393,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   }, []);
 
   const syncServerMonitorStatus = useCallback(async () => {
+    if (timeframe !== 'M5') return;
     try {
       const r = await fetch(`/api/monitor/status?symbol=${encodeURIComponent(symbol)}`);
       if (!r.ok) return;
@@ -450,15 +460,16 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     } catch {
       // Ignore transient polling failures
     }
-  }, [symbol]);
+  }, [symbol, timeframe]);
 
   useEffect(() => {
+    if (timeframe !== 'M5') return;
     void syncServerMonitorStatus();
     const id = window.setInterval(() => {
       void syncServerMonitorStatus();
     }, 10000);
     return () => window.clearInterval(id);
-  }, [syncServerMonitorStatus]);
+  }, [syncServerMonitorStatus, timeframe]);
 
   const emitStochAlert = useCallback(
     (
@@ -578,11 +589,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
       try {
         const res = await fetch(
-          `/api/market/stoch?symbol=${encodeURIComponent(symbol)}${freshParam}`
+          `/api/market/stoch?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(
+            timeframe
+          )}${freshParam}`
         );
         if (!res.ok) {
           const errBody = await res.json().catch(() => ({}));
-          throw new Error(errBody.error || 'ดึงข้อมูลกราฟจริง M5 WPR(14) ไม่สำเร็จ');
+          throw new Error(errBody.error || `ดึงข้อมูลกราฟจริง ${timeframe} WPR(14) ไม่สำเร็จ`);
         }
         const data = (await res.json()) as LiveStochFeedResponse;
 
@@ -622,19 +635,22 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           if (data.brokerSymbol) {
             setBrokerSymbolLabel((prev) => (prev === data.brokerSymbol ? prev : data.brokerSymbol!));
           }
-          if (data.serverLastSide !== undefined) {
-            setServerLastSide(data.serverLastSide);
-            if (activeLiveSideRef.current === null && data.serverLastSide !== null) {
-              activeLiveSideRef.current = data.serverLastSide;
+          if (timeframe === 'M5') {
+            if (data.serverLastSide !== undefined) {
+              setServerLastSide(data.serverLastSide);
+              if (activeLiveSideRef.current === null && data.serverLastSide !== null) {
+                activeLiveSideRef.current = data.serverLastSide;
+              }
             }
-          }
-          if (data.serverLastAlertBarIso !== undefined) {
-            setServerLastAlertBarIso(data.serverLastAlertBarIso);
+            if (data.serverLastAlertBarIso !== undefined) {
+              setServerLastAlertBarIso(data.serverLastAlertBarIso);
+            }
           }
         }
 
         if (activeLiveSideRef.current === null) {
-          activeLiveSideRef.current = data.currentSide ?? data.serverLastSide ?? null;
+          activeLiveSideRef.current =
+            data.currentSide ?? (timeframe === 'M5' ? data.serverLastSide : null) ?? null;
         }
 
         // Closed bar is ALWAYS bars[length - 2]; also check [length - 3] if rollover skipped quickly
@@ -724,7 +740,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         }
       } catch (err: any) {
         if (updateChart) {
-          setLiveError(err?.message || 'เชื่อมต่อฟีดกราฟจริง M5 ไม่สำเร็จ');
+          setLiveError(err?.message || `เชื่อมต่อฟีดกราฟจริง ${timeframe} ไม่สำเร็จ`);
         }
       } finally {
         isFetchingLiveRef.current = false;
@@ -733,7 +749,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         }
       }
     },
-    [alertsDisabled, directionFilter, emitStochAlert, serverMonitoredSymbols, symbol]
+    [alertsDisabled, directionFilter, emitStochAlert, serverMonitoredSymbols, symbol, timeframe]
   );
 
   fetchLiveStochFnRef.current = fetchLiveStochBars;
@@ -807,7 +823,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     simPlanRef.current = null;
     setSimTickStep(0);
     if (nextMode === 'sim') {
-      const nextSeries = generateInitialStochM1Series(symbol);
+      const nextSeries = generateInitialStochM1Series(symbol, 360, timeframe);
       simSideRef.current = nextSeries.currentSide;
       setSeriesState(nextSeries);
       setMarketState('');
@@ -1032,7 +1048,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     const prevLast = prevBars[prevBars.length - 1];
     const prevLastClosedIso = prevBars[prevBars.length - 2]?.timestampIso;
 
-    const nextResult = appendNextStochM1Bar(prevBars, symbol, forceTarget);
+    const nextResult = appendNextStochM1Bar(prevBars, symbol, forceTarget, timeframe);
     barsRef.current = nextResult.bars;
     setSeriesState(nextResult);
 
@@ -1057,7 +1073,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     const openBar = currentBars[currentBars.length - 1];
 
     if (!simPlanRef.current) {
-      const delta = planNextStochM1CloseDelta(openBar.timestampIso, symbol);
+      const delta = planNextStochM1CloseDelta(openBar.timestampIso, symbol, timeframe);
       simPlanRef.current = {
         open: openBar.open,
         targetClose: openBar.open + delta,
@@ -1072,7 +1088,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       const fraction = plan.step === 1 ? 0.35 : plan.step === 2 ? 1.1 : 0.86;
       const intrabarPrice = plan.open + delta * fraction;
       triggerTickFlash(openBar.close, intrabarPrice);
-      const ticked = tickFormingStochM1Bar(currentBars, intrabarPrice, symbol);
+      const ticked = tickFormingStochM1Bar(currentBars, intrabarPrice, symbol, timeframe);
       barsRef.current = ticked.bars;
       setSeriesState(ticked);
       setSimTickStep(plan.step);
@@ -1084,7 +1100,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     const closedResult = finalizeStochM1BarAndOpenNext(
       currentBars,
       plan.targetClose,
-      symbol
+      symbol,
+      timeframe
     );
     barsRef.current = closedResult.bars;
     setSeriesState(closedResult);
@@ -1117,10 +1134,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const cssPriceAxisW = 68;
   const priceAxisSvgW = Math.round(cssPriceAxisW / SVG_SCALE);
   const priceTopY = 6;
-  const priceH = isCombinedBottom ? 270 : 310;
+  const priceH = isStacked ? 270 : 310;
   const plotInnerH = priceH - 24;
   const stochTopY = priceTopY + priceH + 8;
-  const stochH = isCombinedBottom ? 98 : 112;
+  const stochH = isStacked ? 98 : 112;
   const xAxisY = stochTopY + stochH;
   const totalH = xAxisY + 24;
   const cssTotalH = Math.round(totalH * SVG_SCALE);
@@ -1465,7 +1482,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     setYZoom(1);
     setYShift(0);
     setViewBarRange(null);
-  }, [feedMode, symbol]);
+  }, [feedMode, symbol, timeframe]);
 
   useEffect(() => {
     setHoveredIdx(null);
@@ -1478,10 +1495,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     lastKnownClosedIsoRef.current = undefined;
     activeLiveSideRef.current = null;
     lastClientSyncedAlertIsoRef.current = null;
-    const initSeries = generateInitialStochM1Series(symbol);
+    const initSeries = generateInitialStochM1Series(symbol, 360, timeframe);
     simSideRef.current = initSeries.currentSide;
     setSeriesState(initSeries);
-  }, [symbol]);
+  }, [symbol, timeframe]);
 
   useEffect(() => {
     const container = chartScrollRef.current;
@@ -1577,10 +1594,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     const bearWicks: string[] = [];
     const bullBodies: string[] = [];
     const bearBodies: string[] = [];
+    const bullArrows: string[] = [];
+    const bearArrows: string[] = [];
     const span = chartMetrics.priceTop - chartMetrics.priceBottom || 1;
     const scaleY = (priceH - 24) / span;
     const cwStr = candleW.toFixed(1);
     const halfCw = candleW / 2;
+    const lastBarIdx = visibleBars.length - 1;
+    const hw = Math.max(2.3, Math.min(3.3, candleW * 0.88));
+    const sw = Math.max(0.75, Math.min(1.05, hw * 0.34));
 
     for (let idx = 0; idx < visibleBars.length; idx++) {
       const bar = visibleBars[idx];
@@ -1602,14 +1624,38 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         bearWicks.push(wickCmd);
         bearBodies.push(bodyCmd);
       }
+
+      if (idx < lastBarIdx && bar.stochSignal) {
+        if (bar.stochSignal === 'BUY' && directionFilter !== 'below50_only') {
+          const tipY = Math.min(priceTopY + priceH - 10, yLow + 3.5);
+          bullArrows.push(
+            `M${xCenter.toFixed(1)},${tipY.toFixed(1)}L${(xCenter + hw).toFixed(1)},${(
+              tipY + 3.6
+            ).toFixed(1)}H${(xCenter + sw).toFixed(1)}V${(tipY + 7.2).toFixed(1)}H${(
+              xCenter - sw
+            ).toFixed(1)}V${(tipY + 3.6).toFixed(1)}H${(xCenter - hw).toFixed(1)}Z`
+          );
+        } else if (bar.stochSignal === 'SELL' && directionFilter !== 'above50_only') {
+          const tipY = Math.max(priceTopY + 10, yHigh - 3.5);
+          bearArrows.push(
+            `M${xCenter.toFixed(1)},${tipY.toFixed(1)}L${(xCenter + hw).toFixed(1)},${(
+              tipY - 3.6
+            ).toFixed(1)}H${(xCenter + sw).toFixed(1)}V${(tipY - 7.2).toFixed(1)}H${(
+              xCenter - sw
+            ).toFixed(1)}V${(tipY - 3.6).toFixed(1)}H${(xCenter - hw).toFixed(1)}Z`
+          );
+        }
+      }
     }
     return {
       bullWicksD: bullWicks.join(''),
       bearWicksD: bearWicks.join(''),
       bullBodiesD: bullBodies.join(''),
       bearBodiesD: bearBodies.join(''),
+      bullArrowsD: bullArrows.join(''),
+      bearArrowsD: bearArrows.join(''),
     };
-  }, [visibleBars, plotLeft, slotW, candleW, priceTopY, priceH, chartMetrics]);
+  }, [visibleBars, plotLeft, slotW, candleW, priceTopY, priceH, chartMetrics, directionFilter]);
 
   const xTicks = useMemo(() => {
     const tickStep = xZoom < 0.65 ? 32 : xZoom > 1.5 ? 12 : 20;
@@ -1627,7 +1673,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
   const latestCloseY = latestFormingBar ? priceToY(latestFormingBar.close) : priceH / 2;
   const priceTickRatios = [0.08, 0.29, 0.5, 0.71, 0.92];
-  const priceClipId = `m1-price-clip-${isCombinedBottom ? 'bottom' : 'full'}`;
+  const priceClipId = `wpr-${timeframe.toLowerCase()}-clip-${reactInstanceId}`;
 
   const effectiveTelegramConfigured =
     serverTelegramConfigured ?? telegramSyncedReady ?? false;
@@ -1635,15 +1681,17 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const activeStochVal = activeBar?.stochK ?? seriesState.latestStochK;
 
   const effectiveDisplaySide =
-    feedMode === 'live' ? serverLastSide ?? seriesState.currentSide : seriesState.currentSide;
+    timeframe === 'M5' && feedMode === 'live'
+      ? serverLastSide ?? seriesState.currentSide
+      : seriesState.currentSide;
 
   return (
-    <section className={isCombinedBottom ? 'flex flex-col gap-4' : 'space-y-5'}>
+    <section className={isStacked ? 'flex flex-col gap-4' : 'space-y-5'}>
       {/* Control Toolbar matching clean mobile/desktop layout (Studio/sim mode only; hidden on live web) */}
       {!isWebMode && (
       <div
         className={`${
-          isCombinedBottom ? 'order-3 ' : ''
+          isStacked ? 'order-3 ' : ''
         }rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] p-4 sm:p-5 space-y-3.5`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1677,7 +1725,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-400">
             <span className="font-semibold text-blue-600 dark:text-blue-400">{symbol}</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="font-medium text-slate-700 dark:text-slate-300">M5 · WPR(14)</span>
+            <span className="font-medium text-slate-700 dark:text-slate-300">{timeframe} · WPR(14)</span>
           </div>
         </div>
 
@@ -1757,11 +1805,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   simPlanRef.current = null;
                   setSimTickStep(0);
                   stopAudioAndTimer();
-                  const nextSeries = generateInitialStochM1Series(symbol);
+                  const nextSeries = generateInitialStochM1Series(symbol, 360, timeframe);
                   simSideRef.current = nextSeries.currentSide;
                   setSeriesState(nextSeries);
                 }}
-                aria-label="รีเซ็ตกราฟ M5"
+                aria-label={`รีเซ็ตกราฟ ${timeframe}`}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100"
               >
                 <RotateCcw className="h-4 w-4" />
@@ -1957,21 +2005,23 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         </div>
       )}
 
-      {/* Dark MT5 Chart Container + Williams' Percent Range (14) M5 Sub-Pane */}
-      <div className={isCombinedBottom ? 'order-1 flex flex-col' : undefined}>
+      {/* Dark MT5 Chart Container + Williams' Percent Range (14) Sub-Pane */}
+      <div className={isStacked ? 'order-1 flex flex-col' : undefined}>
       <div
         className={
-          isCombinedBottom
+          splitRole === 'combined_middle'
+            ? 'flex flex-col rounded-none border border-t-0 border-neutral-800 border-b-2 border-b-neutral-700 bg-[#05080f] p-3 sm:p-4 text-neutral-200 shadow-sm'
+            : isCombinedBottom
             ? 'flex flex-col rounded-t-none rounded-b-2xl border border-t-0 border-neutral-800 bg-[#05080f] p-3 sm:p-4 text-neutral-200 shadow-sm'
             : 'flex flex-col rounded-2xl border border-slate-800 bg-[#05080f] p-3 sm:p-4 text-neutral-200 shadow-sm'
         }
       >
-        {/* Top Telemetry Header + M5 Trend Badge matching M15 */}
+        {/* Top Telemetry Header + Timeframe Trend Badge */}
         <div className="mb-2 flex items-start justify-between gap-2.5 border-b border-neutral-900 px-1 pb-2.5 text-xs">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-[#1e90ff]">
-                {symbol} · M5 · WPR(14)
+                {symbol} · {timeframe} · WPR(14)
               </span>
             </div>
             {feedMode === 'live' ? (
@@ -2004,8 +2054,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 />
                 <span>
                   {isPlaying
-                    ? `โหมดจำลอง (${Math.max(1, simTickStep)}/4 รอปิดแท่ง M5)`
-                    : 'โหมดจำลอง M5 WPR(14)'}
+                    ? `โหมดจำลอง (${Math.max(1, simTickStep)}/4 รอปิดแท่ง ${timeframe})`
+                    : `โหมดจำลอง ${timeframe} WPR(14)`}
                 </span>
               </div>
             )}
@@ -2073,7 +2123,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           {/* Top-Right Timeframe + Trend Badge matching M15 */}
           <div className="flex shrink-0 items-center gap-2 pt-0.5">
             <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-[#facc15]">
-              M5
+              {timeframe}
             </span>
             {effectiveDisplaySide === 'ABOVE_50' ? (
               <span className="inline-flex items-center gap-1 rounded-xl bg-[#15e83a] px-3 py-1.5 text-[13px] sm:text-sm font-extrabold leading-none text-[#051b0a] shadow-xs">
@@ -2311,6 +2361,26 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       d={candlePaths.bearBodiesD}
                       fill="#e5e7eb"
                       shapeRendering="optimizeSpeed"
+                    />
+                  )}
+                  {candlePaths.bullArrowsD && (
+                    <path
+                      d={candlePaths.bullArrowsD}
+                      fill="#15e83a"
+                      stroke="#05080f"
+                      strokeWidth="0.8"
+                      paintOrder="stroke"
+                      shapeRendering="geometricPrecision"
+                    />
+                  )}
+                  {candlePaths.bearArrowsD && (
+                    <path
+                      d={candlePaths.bearArrowsD}
+                      fill="#ff7e1a"
+                      stroke="#05080f"
+                      strokeWidth="0.8"
+                      paintOrder="stroke"
+                      shapeRendering="geometricPrecision"
                     />
                   )}
 
@@ -2606,7 +2676,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   {latestFormingBar.close.toFixed(spec.digits)}
                 </text>
                 {feedMode === 'live' ? (
-                  <LiveM5CountdownText />
+                  <LiveWprCountdownText bucketSeconds={bucketSeconds} />
                 ) : (
                   <text
                     x={5}
@@ -2648,23 +2718,25 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       {!isWebMode && (alertsDisabled ? (
         <div
           className={`${
-            isCombinedBottom ? 'order-4 ' : ''
+            isStacked ? 'order-4 ' : ''
           }rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] p-4 sm:p-5 flex items-start gap-3`}
         >
           <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-sky-500" />
           <div>
             <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              หน้ากราฟ {symbol} (ดูกราฟอย่างเดียว · ไม่ส่งแจ้งเตือน)
+              หน้ากราฟ {symbol} {timeframe} (ดูกราฟอย่างเดียว · ไม่ส่งแจ้งเตือน)
             </p>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              ปิดเสียงเตือน, Telegram และ Push Notification สำหรับ {symbol} แล้ว — ระบบส่งแจ้งเตือนเฉพาะ US100 เท่านั้น
+              {timeframe !== 'M5'
+                ? `ปิดเสียงเตือน, Telegram และ Push Notification สำหรับกรอบ ${timeframe} แล้ว (แจ้งเตือนเฉพาะกรอบ M5)`
+                : `ปิดเสียงเตือน, Telegram และ Push Notification สำหรับ ${symbol} แล้ว`}
             </p>
           </div>
         </div>
       ) : (
       <div
         className={`${
-          isCombinedBottom ? 'order-4 ' : ''
+          isStacked ? 'order-4 ' : ''
         }rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] p-4 sm:p-5 space-y-4`}
       >
         <div className="flex items-center justify-between gap-2">
