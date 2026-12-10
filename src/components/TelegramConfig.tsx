@@ -445,7 +445,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
               ตั้งค่าการเชื่อมต่อ Telegram Bot
             </h2>
             <p className="mt-1 text-[13px] text-slate-600 dark:text-slate-400">
-              แจ้งเตือนเมื่อ M5 WPR(14) ลงมาปิดต่ำกว่า -50 (SELL) และย้อนขึ้นไปปิดสูงกว่า -50 (BUY) เข้าแชท Telegram อัตโนมัติ
+              แจ้งเตือน M5 เมื่อ WPR(14) ปิดโซน 80/20 แล้วย้อนตัดระดับ -50 พร้อมราคาปิดเทียบ MA(20) เข้าแชท Telegram อัตโนมัติ
             </p>
           </div>
           <span
@@ -635,7 +635,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
         <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
           <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2 dark:border-slate-800 dark:bg-slate-900/70">
             <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              ระบบสัญญาณที่เปิดรับการแจ้งเตือน (WPR 14 · M5 ตัดระดับ -50)
+              ระบบสัญญาณที่เปิดรับการแจ้งเตือน (M5 · WPR 14 + MA 20)
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -655,7 +655,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                     : 'border border-slate-200 bg-white text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                WPR(14) M5 (ตัดระดับ -50)
+                WPR(14) + MA(20) · M5
               </button>
 
               <span className="rounded-md border border-slate-200 bg-white/80 px-2.5 py-1 text-[11px] font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-400">
@@ -664,7 +664,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
             </div>
 
             <p className="pt-1 text-xs text-slate-600 dark:text-slate-400">
-              ลงมาปิดต่ำกว่า -50 แจ้งเตือน SELL · ย้อนขึ้นไปปิดสูงกว่า -50 แจ้งเตือน BUY (1 ครั้งต่อฝั่งจนกว่าจะปิดข้ามฝั่ง)
+              SELL: ปิด &gt; -20 แล้วย้อนปิด &lt; -50 &amp; ต่ำกว่า MA20 (เตือนครั้งเดียวจนกว่าจะปิด &lt; -80) · BUY: ปิด &lt; -80 แล้วย้อนปิด &gt; -50 &amp; สูงกว่า MA20 (เตือนครั้งเดียวจนกว่าจะปิด &gt; -20)
             </p>
 
             <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 space-y-2">

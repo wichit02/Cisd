@@ -4066,7 +4066,7 @@ async function runBackgroundMonitorCycle() {
             const currentAlertState: WprMa20AlertState = {
               sellArmed: symState.wprSellArmed,
               sellCooldownNeedsBelow20: symState.wprSellCooldownNeedsBelow20,
-              buyArmed: symState.buyArmed ?? symState.wprBuyArmed,
+              buyArmed: symState.wprBuyArmed,
               buyCooldownNeedsAbove80: symState.wprBuyCooldownNeedsAbove80,
               lastSignal:
                 symState.stochM1LastSide === 'BELOW_50'
@@ -4783,7 +4783,7 @@ async function startServer() {
     let okCount = 0;
     const payload = JSON.stringify({
       title: 'เชื่อมต่อแจ้งเตือนเข้ามือถือสำเร็จ',
-      body: 'เซิร์ฟเวอร์เชื่อมต่อมือถือเครื่องนี้แล้ว พร้อมรับสัญญาณ M5 WPR(14) ตัดระดับ -50 ทั้งโหมดจริงและจำลอง',
+      body: 'เซิร์ฟเวอร์เชื่อมต่อมือถือเครื่องนี้แล้ว พร้อมรับสัญญาณ M5 WPR(14) + MA(20) ทั้งโหมดจริงและจำลอง',
       tag: `mobile-test-${Date.now()}`,
       url: '/?tab=m5',
     });

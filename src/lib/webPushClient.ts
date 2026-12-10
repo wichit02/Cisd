@@ -233,11 +233,11 @@ export async function dispatchMobileSignalNotification(params: {
         typeof params.stochK === 'number' && Number.isFinite(params.stochK)
           ? params.stochK.toFixed(2)
           : '-';
-      title = `${modePrefix}${params.signal === 'SELL' ? '🔴 WPR(14) ปิดต่ำกว่า -50' : '🟢 WPR(14) ปิดสูงกว่า -50'} · ${params.symbol}`;
-      body = `${params.symbol} M5 WPR(14) ${
+      title = `${modePrefix}${params.signal === 'SELL' ? '🔴 M5 SELL · WPR(14) + MA(20)' : '🟢 M5 BUY · WPR(14) + MA(20)'} · ${params.symbol}`;
+      body = `${params.symbol} M5: ${
         params.signal === 'BUY'
-          ? 'ย้อนขึ้นปิดสูงกว่า -50 (BUY)'
-          : 'ลงมาปิดต่ำกว่า -50 (SELL)'
+          ? 'WPR < -80 ขึ้นปิด > -50 & สูงกว่า MA20 (BUY)'
+          : 'WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20 (SELL)'
       } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
       url = `/?tab=m5&symbol=${encodeURIComponent(params.symbol)}`;
     } else if (params.strategy === 'CISD') {
