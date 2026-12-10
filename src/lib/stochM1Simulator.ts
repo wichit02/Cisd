@@ -4,9 +4,14 @@ import {
   type StochM1Bar,
   type StochRawOhlcBar,
   type StochSide,
+  type StochSignalMode,
   type StochTimeframe,
   detectStochOnBars,
 } from './stochDetector';
+
+function signalModeForTf(timeframe: StochTimeframe): StochSignalMode {
+  return timeframe === 'M5' ? 'wpr_extreme_ma20' : 'wpr_50_cross';
+}
 
 function roundToDigits(value: number, digits: number): number {
   const factor = Math.pow(10, digits);
@@ -87,7 +92,10 @@ export function generateInitialStochM1Series(
     price = close;
   }
 
-  return detectStochOnBars(rawBars, { excludeLastBar: true });
+  return detectStochOnBars(rawBars, {
+    excludeLastBar: true,
+    signalMode: signalModeForTf(timeframe),
+  });
 }
 
 export function tickFormingStochM1Bar(
@@ -125,7 +133,10 @@ export function tickFormingStochM1Bar(
     };
   });
 
-  return detectStochOnBars(rawBars, { excludeLastBar: true });
+  return detectStochOnBars(rawBars, {
+    excludeLastBar: true,
+    signalMode: signalModeForTf(timeframe),
+  });
 }
 
 export function finalizeStochM1BarAndOpenNext(
@@ -177,7 +188,10 @@ export function finalizeStochM1BarAndOpenNext(
   });
 
   const trimmed = rawBars.slice(-360).map((b, idx) => ({ ...b, index: idx }));
-  return detectStochOnBars(trimmed, { excludeLastBar: true });
+  return detectStochOnBars(trimmed, {
+    excludeLastBar: true,
+    signalMode: signalModeForTf(timeframe),
+  });
 }
 
 export function appendNextStochM1Bar(
@@ -220,38 +234,98 @@ export function appendNextStochM1Bar(
     });
   };
 
+  const sigMode = signalModeForTf(timeframe);
+
   if (forceTarget) {
-    const currentRes = detectStochOnBars(rawBars, { excludeLastBar: false });
-    if (currentRes.currentSide === forceTarget) {
-      const oppDir = forceTarget === 'ABOVE_50' ? -1 : 1;
-      for (let step = 0; step < 20; step++) {
+    if (sigMode === 'wpr_extreme_ma20') {
+      const wantSignal = forceTarget === 'BELOW_50' ? 'SELL' : 'BUY';
+      let check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
+      let state = check.wprMa20AlertState;
+
+      // Clear cooldown by visiting opposite 20/80 extreme first if locked
+      if (
+        (wantSignal === 'SELL' && state?.sellCooldownNeedsBelow20) ||
+        (wantSignal === 'BUY' && state?.buyCooldownNeedsAbove80)
+      ) {
+        const resetDir = wantSignal === 'SELL' ? -1 : 1;
+        for (let step = 0; step < 22; step++) {
+          const lastClose = rawBars[rawBars.length - 1].close;
+          pushClosedBar(lastClose, lastClose + resetDir * barStep * 2.4);
+          check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
+          state = check.wprMa20AlertState;
+          if (
+            (wantSignal === 'SELL' && !state?.sellCooldownNeedsBelow20) ||
+            (wantSignal === 'BUY' && !state?.buyCooldownNeedsAbove80)
+          ) {
+            break;
+          }
+        }
+      }
+
+      // Arm at > -20 (SELL) or < -80 (BUY)
+      if (
+        (wantSignal === 'SELL' && !state?.sellArmed) ||
+        (wantSignal === 'BUY' && !state?.buyArmed)
+      ) {
+        const armDir = wantSignal === 'SELL' ? 1 : -1;
+        for (let step = 0; step < 22; step++) {
+          const lastClose = rawBars[rawBars.length - 1].close;
+          pushClosedBar(lastClose, lastClose + armDir * barStep * 2.4);
+          check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
+          state = check.wprMa20AlertState;
+          if (
+            (wantSignal === 'SELL' && state?.sellArmed) ||
+            (wantSignal === 'BUY' && state?.buyArmed)
+          ) {
+            break;
+          }
+        }
+      }
+
+      // Trigger -50 cross + MA(20) close
+      const trigDir = wantSignal === 'SELL' ? -1 : 1;
+      for (let step = 0; step < 26; step++) {
         const lastClose = rawBars[rawBars.length - 1].close;
-        pushClosedBar(lastClose, lastClose + oppDir * barStep * 2.1);
-        const check = detectStochOnBars(rawBars, { excludeLastBar: false });
-        const oppWpr = check.bars[check.bars.length - 1]?.stochK;
-        if (
-          check.currentSide !== forceTarget &&
-          oppWpr !== null &&
-          ((forceTarget === 'BELOW_50' && oppWpr > -44) ||
-            (forceTarget === 'ABOVE_50' && oppWpr < -56))
-        ) {
+        pushClosedBar(lastClose, lastClose + trigDir * barStep * 2.3);
+        check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
+        const lastBar = check.bars[check.bars.length - 1];
+        if (lastBar?.stochSignal === wantSignal) {
           break;
         }
       }
-    }
+    } else {
+      const currentRes = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
+      if (currentRes.currentSide === forceTarget) {
+        const oppDir = forceTarget === 'ABOVE_50' ? -1 : 1;
+        for (let step = 0; step < 20; step++) {
+          const lastClose = rawBars[rawBars.length - 1].close;
+          pushClosedBar(lastClose, lastClose + oppDir * barStep * 2.1);
+          const check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
+          const oppWpr = check.bars[check.bars.length - 1]?.stochK;
+          if (
+            check.currentSide !== forceTarget &&
+            oppWpr !== null &&
+            ((forceTarget === 'BELOW_50' && oppWpr > -44) ||
+              (forceTarget === 'ABOVE_50' && oppWpr < -56))
+          ) {
+            break;
+          }
+        }
+      }
 
-    const dir = forceTarget === 'ABOVE_50' ? 1 : -1;
-    for (let step = 0; step < 24; step++) {
-      const lastClose = rawBars[rawBars.length - 1].close;
-      pushClosedBar(lastClose, lastClose + dir * barStep * 2.2);
-      const check = detectStochOnBars(rawBars, { excludeLastBar: false });
-      const lastWpr = check.bars[check.bars.length - 1]?.stochK;
-      if (
-        lastWpr !== null &&
-        ((forceTarget === 'ABOVE_50' && lastWpr > -45) ||
-          (forceTarget === 'BELOW_50' && lastWpr < -55))
-      ) {
-        break;
+      const dir = forceTarget === 'ABOVE_50' ? 1 : -1;
+      for (let step = 0; step < 24; step++) {
+        const lastClose = rawBars[rawBars.length - 1].close;
+        pushClosedBar(lastClose, lastClose + dir * barStep * 2.2);
+        const check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
+        const lastWpr = check.bars[check.bars.length - 1]?.stochK;
+        if (
+          lastWpr !== null &&
+          ((forceTarget === 'ABOVE_50' && lastWpr > -45) ||
+            (forceTarget === 'BELOW_50' && lastWpr < -55))
+        ) {
+          break;
+        }
       }
     }
   } else {
@@ -273,5 +347,8 @@ export function appendNextStochM1Bar(
   });
 
   const trimmed = rawBars.slice(-360).map((b, idx) => ({ ...b, index: idx }));
-  return detectStochOnBars(trimmed, { excludeLastBar: true });
+  return detectStochOnBars(trimmed, {
+    excludeLastBar: true,
+    signalMode: sigMode,
+  });
 }
