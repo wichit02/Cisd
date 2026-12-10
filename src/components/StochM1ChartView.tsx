@@ -1648,6 +1648,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     const bearBodies: string[] = [];
     const bullArrows: string[] = [];
     const bearArrows: string[] = [];
+    const ma20Cmds: string[] = [];
+    let prevHasMa = false;
     const span = chartMetrics.priceTop - chartMetrics.priceBottom || 1;
     const scaleY = (priceH - 24) / span;
     const cwStr = candleW.toFixed(1);
@@ -1677,6 +1679,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         bearBodies.push(bodyCmd);
       }
 
+      if (typeof bar.ma20 === 'number' && Number.isFinite(bar.ma20)) {
+        const yMa = priceTopY + 12 + (chartMetrics.priceTop - bar.ma20) * scaleY;
+        ma20Cmds.push(`${prevHasMa ? 'L' : 'M'}${xStr},${yMa.toFixed(1)}`);
+        prevHasMa = true;
+      } else {
+        prevHasMa = false;
+      }
+
       if (idx < lastBarIdx && bar.stochSignal) {
         if (bar.stochSignal === 'BUY' && directionFilter !== 'below50_only') {
           const tipY = Math.min(priceTopY + priceH - 10, yLow + 3.5);
@@ -1704,6 +1714,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       bearWicksD: bearWicks.join(''),
       bullBodiesD: bullBodies.join(''),
       bearBodiesD: bearBodies.join(''),
+      ma20PathD: ma20Cmds.join(''),
       bullArrowsD: bullArrows.join(''),
       bearArrowsD: bearArrows.join(''),
     };
@@ -2073,7 +2084,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-sky-400">
-                {symbol} · {timeframe} · WPR(14)
+                {symbol} · {timeframe} · WPR(14) ·{' '}
+                <span className="text-[#c87ad6]">MA(20)</span>
               </span>
             </div>
             {feedMode === 'live' ? (
@@ -2429,6 +2441,19 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       d={candlePaths.bearBodiesD}
                       fill="#cbd5e1"
                       shapeRendering="optimizeSpeed"
+                    />
+                  )}
+                  {/* Moving Average (Period 20, Shift 0, Simple, Apply to Close) */}
+                  {candlePaths.ma20PathD && (
+                    <path
+                      d={candlePaths.ma20PathD}
+                      fill="none"
+                      stroke="#b569c2"
+                      strokeWidth="2.1"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      opacity={0.94}
+                      shapeRendering="geometricPrecision"
                     />
                   )}
                   {candlePaths.bullArrowsD && (
