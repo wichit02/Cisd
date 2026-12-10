@@ -182,7 +182,7 @@ export function detectStochOnBars(
   const midLevel = options?.midLevel ?? WPR_MID_LEVEL;
   const maPeriod = options?.maPeriod ?? 20;
   const excludeLastBar = Boolean(options?.excludeLastBar);
-  const signalMode: StochSignalMode = options?.signalMode ?? 'wpr_50_cross';
+  const signalMode: StochSignalMode = options?.signalMode ?? 'wpr_extreme_ma20';
 
   // Moving Average: Period 20, Shift 0, Method Simple, Apply to Close
   const maValues: Array<number | null> = new Array(n).fill(null);

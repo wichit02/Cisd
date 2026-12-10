@@ -9,8 +9,8 @@ import {
   detectStochOnBars,
 } from './stochDetector';
 
-function signalModeForTf(timeframe: StochTimeframe): StochSignalMode {
-  return timeframe === 'M5' ? 'wpr_extreme_ma20' : 'wpr_50_cross';
+function signalModeForTf(_timeframe: StochTimeframe): StochSignalMode {
+  return 'wpr_extreme_ma20';
 }
 
 function roundToDigits(value: number, digits: number): number {

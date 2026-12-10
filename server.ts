@@ -2126,7 +2126,7 @@ function detectStochServer(
     close: number;
   }>,
   initialSide: StochSide | null = null,
-  signalMode: StochSignalMode = 'wpr_50_cross'
+  signalMode: StochSignalMode = 'wpr_extreme_ma20'
 ): {
   bars: StochM1Candle[];
   currentSide: StochSide | null;
@@ -3074,7 +3074,7 @@ function buildStochM1FeedFromBars(params: {
   const detected = detectStochServer(
     recentSlice,
     null,
-    timeframe === 'M5' ? 'wpr_extreme_ma20' : 'wpr_50_cross'
+    'wpr_extreme_ma20'
   );
   const latestBarTs = new Date(detected.bars[detected.bars.length - 1].timestampIso).getTime();
   const ageMinutes = (Date.now() - latestBarTs) / 60000;
