@@ -263,12 +263,12 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
 
   const prefix = params.isTest ? '[ทดสอบ] ' : params.mode === 'sim' ? '[จำลอง] ' : '';
   const headerText = `${prefix}${
-    isSell ? 'WPR(14) ปิดต่ำกว่า -50' : 'WPR(14) ปิดสูงกว่า -50'
+    isSell ? 'M5 SELL · WPR(14) + MA(20)' : 'M5 BUY · WPR(14) + MA(20)'
   }  ·  ${sym}`;
 
   const conditionText = isSell
-    ? 'เงื่อนไข (M5): แท่งปิดลงมาต่ำกว่า -50 (SELL)'
-    : 'เงื่อนไข (M5): แท่งปิดย้อนขึ้นสูงกว่า -50 (BUY)';
+    ? 'เงื่อนไข (M5): WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20'
+    : 'เงื่อนไข (M5): WPR < -80 ขึ้นปิด > -50 & สูงกว่า MA20';
 
   const wprText =
     typeof params.stochK === 'number' && Number.isFinite(params.stochK)
@@ -321,11 +321,11 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
   <circle cx="64" cy="64" r="21" fill="url(#dotGrad_${uid})" />
   <ellipse cx="58" cy="56" rx="7" ry="4.5" fill="#ffffff" fill-opacity="0.32" transform="rotate(-25 58 56)" />
 
-  <text x="104" y="77" font-size="37" fill="#ffffff">${renderMixedRuns(headerText, 700)}</text>
+  <text x="104" y="77" font-size="35" fill="#ffffff">${renderMixedRuns(headerText, 700)}</text>
 
   <line x1="44" y1="112" x2="532" y2="112" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" />
 
-  <text x="44" y="180" font-size="28.5" fill="#f1f5f9">${renderMixedRuns(conditionText, 400)}</text>
+  <text x="44" y="180" font-size="25.5" fill="#f1f5f9">${renderMixedRuns(conditionText, 400)}</text>
   <text x="44" y="242" font-size="28.5" fill="#f1f5f9">${renderMixedRuns(valueText, 400)}</text>
   <text x="44" y="304" font-size="28.5" fill="#f1f5f9">${renderMixedRuns(timeLineText, 400)}</text>
 
