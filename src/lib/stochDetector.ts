@@ -1,6 +1,7 @@
 export type StochSide = 'ABOVE_50' | 'BELOW_50';
 export type StochSignalType = 'BUY' | 'SELL';
 export type StochTimeframe = 'M15' | 'M5' | 'M1';
+export type StochSignalMode = 'wpr_50_cross' | 'wpr_extreme_ma20';
 
 export interface StochRawOhlcBar {
   index: number;
@@ -29,6 +30,14 @@ export interface LastStochSwitchInfo {
   timestampIso: string;
 }
 
+export interface WprMa20AlertState {
+  sellArmed: boolean;
+  sellCooldownNeedsBelow20: boolean;
+  buyArmed: boolean;
+  buyCooldownNeedsAbove80: boolean;
+  lastSignal: StochSignalType | null;
+}
+
 export interface StochDetectionResult {
   bars: StochM1Bar[];
   currentSide: StochSide | null;
@@ -36,6 +45,7 @@ export interface StochDetectionResult {
   latestClosedStochK: number | null;
   latestMa20?: number | null;
   lastSwitchInfo: LastStochSwitchInfo | null;
+  wprMa20AlertState?: WprMa20AlertState;
 }
 
 export const WPR_DEFAULT_PERIOD = 14;
@@ -43,11 +53,102 @@ export const WPR_UPPER_LEVEL = -20;
 export const WPR_MID_LEVEL = -50;
 export const WPR_LOWER_LEVEL = -80;
 
+export function createInitialWprMa20AlertState(): WprMa20AlertState {
+  return {
+    sellArmed: false,
+    sellCooldownNeedsBelow20: false,
+    buyArmed: false,
+    buyCooldownNeedsAbove80: false,
+    lastSignal: null,
+  };
+}
+
+/**
+ * M5 WPR(14) + SMA(20) Closed-Bar Alert State Machine:
+ * - SELL:
+ *   1. Arms when a closed bar closes WPR > -20 (upper 80 zone), provided SELL is not locked.
+ *   2. Fires SELL ONCE when WPR closes < -50 AND candle close < MA(20).
+ *   3. Locks SELL until a subsequent closed bar closes WPR < -80 (lower 20 zone).
+ * - BUY (symmetric mirror):
+ *   1. Arms when a closed bar closes WPR < -80 (lower 20 zone), provided BUY is not locked.
+ *   2. Fires BUY ONCE when WPR closes > -50 AND candle close > MA(20).
+ *   3. Locks BUY until a subsequent closed bar closes WPR > -20 (upper 80 zone).
+ */
+export function stepWprMa20AlertBar(
+  prev: WprMa20AlertState,
+  bar: { stochK: number | null; close: number; ma20: number | null }
+): { nextState: WprMa20AlertState; firedSignal: StochSignalType | null } {
+  const wpr = bar.stochK;
+  if (wpr === null || !Number.isFinite(wpr)) {
+    return { nextState: prev, firedSignal: null };
+  }
+
+  let sellArmed = prev.sellArmed;
+  let sellCooldownNeedsBelow20 = prev.sellCooldownNeedsBelow20;
+  let buyArmed = prev.buyArmed;
+  let buyCooldownNeedsAbove80 = prev.buyCooldownNeedsAbove80;
+  let lastSignal = prev.lastSignal;
+  let firedSignal: StochSignalType | null = null;
+
+  const hasMa = bar.ma20 !== null && Number.isFinite(bar.ma20);
+
+  if (
+    sellArmed &&
+    !sellCooldownNeedsBelow20 &&
+    wpr < WPR_MID_LEVEL &&
+    hasMa &&
+    bar.close < (bar.ma20 as number)
+  ) {
+    firedSignal = 'SELL';
+    lastSignal = 'SELL';
+    sellArmed = false;
+    sellCooldownNeedsBelow20 = true;
+  } else if (
+    buyArmed &&
+    !buyCooldownNeedsAbove80 &&
+    wpr > WPR_MID_LEVEL &&
+    hasMa &&
+    bar.close > (bar.ma20 as number)
+  ) {
+    firedSignal = 'BUY';
+    lastSignal = 'BUY';
+    buyArmed = false;
+    buyCooldownNeedsAbove80 = true;
+  }
+
+  if (wpr > WPR_UPPER_LEVEL) {
+    buyCooldownNeedsAbove80 = false;
+    buyArmed = false;
+    if (!sellCooldownNeedsBelow20) {
+      sellArmed = true;
+    }
+  }
+  if (wpr < WPR_LOWER_LEVEL) {
+    sellCooldownNeedsBelow20 = false;
+    sellArmed = false;
+    if (!buyCooldownNeedsAbove80) {
+      buyArmed = true;
+    }
+  }
+
+  return {
+    nextState: {
+      sellArmed,
+      sellCooldownNeedsBelow20,
+      buyArmed,
+      buyCooldownNeedsAbove80,
+      lastSignal,
+    },
+    firedSignal,
+  };
+}
+
 export interface DetectStochOptions {
   /** Set true on live/sim feeds where the final candle is still open/forming */
   excludeLastBar?: boolean;
   /** Initial persisted side before scanning bars (used when aligning with server state) */
   initialSide?: StochSide | null;
+  signalMode?: StochSignalMode;
   period?: number;
   kPeriod?: number;
   upperLevel?: number;
@@ -57,10 +158,8 @@ export interface DetectStochOptions {
 }
 
 /**
- * Exact MT5 Williams' Percent Range iWPR(14) with Levels -80, -50, -20
- * paired with closed-bar -50 crossover alerting:
- * - Closes < -50 from above: triggers BELOW_50 (SELL / red dot) ONCE until a candle closes > -50.
- * - Closes > -50 from below: triggers ABOVE_50 (BUY / green dot) ONCE until a candle closes < -50.
+ * Exact MT5 Williams' Percent Range iWPR(14) with Levels -80, -50, -20 + SMA(20)
+ * Supports both 'wpr_extreme_ma20' (M5 alerting & signal arrows) and 'wpr_50_cross' (M15/M1).
  */
 export function detectStochOnBars(
   rawBars: StochRawOhlcBar[],
@@ -75,6 +174,7 @@ export function detectStochOnBars(
       latestClosedStochK: null,
       latestMa20: null,
       lastSwitchInfo: null,
+      wprMa20AlertState: createInitialWprMa20AlertState(),
     };
   }
 
@@ -82,6 +182,7 @@ export function detectStochOnBars(
   const midLevel = options?.midLevel ?? WPR_MID_LEVEL;
   const maPeriod = options?.maPeriod ?? 20;
   const excludeLastBar = Boolean(options?.excludeLastBar);
+  const signalMode: StochSignalMode = options?.signalMode ?? 'wpr_50_cross';
 
   // Moving Average: Period 20, Shift 0, Method Simple, Apply to Close
   const maValues: Array<number | null> = new Array(n).fill(null);
@@ -112,6 +213,7 @@ export function detectStochOnBars(
 
   let currentSide: StochSide | null = options?.initialSide ?? null;
   let lastSwitchInfo: LastStochSwitchInfo | null = null;
+  let alertState = createInitialWprMa20AlertState();
   const bars: StochM1Bar[] = [];
 
   for (let i = 0; i < n; i++) {
@@ -124,8 +226,14 @@ export function detectStochOnBars(
     let stochSignal: StochSignalType | null = null;
 
     if (!isOpenFormingBar && wprVal !== null) {
-      if (wprVal < midLevel) {
-        if (currentSide === 'ABOVE_50') {
+      if (signalMode === 'wpr_extreme_ma20') {
+        const stepped = stepWprMa20AlertBar(alertState, {
+          stochK: wprVal,
+          close: bar.close,
+          ma20,
+        });
+        alertState = stepped.nextState;
+        if (stepped.firedSignal === 'SELL') {
           stochSwitchSide = 'BELOW_50';
           stochSignal = 'SELL';
           currentSide = 'BELOW_50';
@@ -137,11 +245,7 @@ export function detectStochOnBars(
             timeLabel: bar.timeLabel,
             timestampIso: bar.timestampIso,
           };
-        } else if (currentSide === null) {
-          currentSide = 'BELOW_50';
-        }
-      } else if (wprVal > midLevel) {
-        if (currentSide === 'BELOW_50') {
+        } else if (stepped.firedSignal === 'BUY') {
           stochSwitchSide = 'ABOVE_50';
           stochSignal = 'BUY';
           currentSide = 'ABOVE_50';
@@ -153,8 +257,40 @@ export function detectStochOnBars(
             timeLabel: bar.timeLabel,
             timestampIso: bar.timestampIso,
           };
-        } else if (currentSide === null) {
-          currentSide = 'ABOVE_50';
+        }
+      } else {
+        if (wprVal < midLevel) {
+          if (currentSide === 'ABOVE_50') {
+            stochSwitchSide = 'BELOW_50';
+            stochSignal = 'SELL';
+            currentSide = 'BELOW_50';
+            lastSwitchInfo = {
+              side: 'BELOW_50',
+              signal: 'SELL',
+              stochK: wprVal,
+              price: bar.close,
+              timeLabel: bar.timeLabel,
+              timestampIso: bar.timestampIso,
+            };
+          } else if (currentSide === null) {
+            currentSide = 'BELOW_50';
+          }
+        } else if (wprVal > midLevel) {
+          if (currentSide === 'BELOW_50') {
+            stochSwitchSide = 'ABOVE_50';
+            stochSignal = 'BUY';
+            currentSide = 'ABOVE_50';
+            lastSwitchInfo = {
+              side: 'ABOVE_50',
+              signal: 'BUY',
+              stochK: wprVal,
+              price: bar.close,
+              timeLabel: bar.timeLabel,
+              timestampIso: bar.timestampIso,
+            };
+          } else if (currentSide === null) {
+            currentSide = 'ABOVE_50';
+          }
         }
       }
     }
@@ -173,6 +309,15 @@ export function detectStochOnBars(
   const latestBar = bars[bars.length - 1];
   const latestClosedBar = bars.length >= 2 ? bars[bars.length - 2] : latestBar;
 
+  if (signalMode === 'wpr_extreme_ma20' && currentSide === null && latestClosedBar?.stochK !== null) {
+    currentSide =
+      latestClosedBar.stochK < midLevel
+        ? 'BELOW_50'
+        : latestClosedBar.stochK > midLevel
+        ? 'ABOVE_50'
+        : null;
+  }
+
   return {
     bars,
     currentSide,
@@ -180,11 +325,12 @@ export function detectStochOnBars(
     latestClosedStochK: latestClosedBar?.stochK ?? null,
     latestMa20: latestBar?.ma20 ?? null,
     lastSwitchInfo,
+    wprMa20AlertState: alertState,
   };
 }
 
 /**
- * Ultra-fast incremental live tick update: updates ONLY the final forming bar's OHLC and WPR(14)
+ * Ultra-fast incremental live tick update: updates ONLY the final forming bar's OHLC, WPR(14), and MA(20)
  * without cloning or recomputing all historical bars. Returns the exact same reference
  * when price did not change the forming bar.
  */
@@ -249,4 +395,3 @@ export function updateFormingBarWprOnly(
     latestMa20: nextMa20,
   };
 }
-
