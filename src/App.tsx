@@ -60,14 +60,14 @@ const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
 ];
 
 const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
-  t01: 'หน้าจอรวม 3 กราฟ: ด้านบน M30 CISD (แจ้งเตือนปิดแท่ง) · กลาง M5 WPR(14) ย่อตาม CISD M30 · ล่าง M1 ดูแนวโน้ม',
+  t01: 'หน้าจอรวม 3 กราฟ: ด้านบน M30 CISD (แจ้งเตือนปิดแท่ง) · กลาง M5 WPR(14) ย่อตาม CISD M30 · ล่าง M1 ย่อแล้วย้อนปิดผ่าน 50 ตาม CISD M30',
   h4: 'กราฟ US100 Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)',
   m30: 'กราฟ CISD Timeframe M30 สำหรับดูโครงสร้างและแจ้งเตือนปิดแท่งกลับตัว CISD',
   m1: 'กราฟ US100 Timeframe M5 พร้อม Williams\' Percent Range (14) แจ้งเตือนเมื่อย่อตามเทรนด์ CISD M30',
   mtf: 'สรุปสถานะล่าสุดของ CISD H4 และ M30 ดูง่าย สบายตา',
   mql5: 'ปรับแต่งเงื่อนไขและดาวน์โหลดโค้ด MQL5 พร้อมใช้งานใน MetaTrader 5',
   android: 'คู่มือตั้งค่า MetaTrader 5 บน Android และดาวน์โหลดไฟล์เสียงแจ้งเตือนความยาว 10 วินาที',
-  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ CISD M30 และ M5 WPR(14) ย่อตามเทรนด์อัตโนมัติ',
+  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ CISD M30, M5 ย่อตัว และ M1 ย่อผ่าน 50 อัตโนมัติ',
   sheets: 'เชื่อมต่อบัญชี Google เพื่อบันทึกประวัติสัญญาณลง Google Sheets',
   deploy: 'ซิงค์โค้ดขึ้น GitHub และดาวน์โหลดแพ็กเกจสำหรับนำไปรันเฝ้ากราฟ 24 ชั่วโมงบน Server',
 };
@@ -701,7 +701,7 @@ export default function App() {
                 onGoToTelegram={() => setActiveSection('telegram')}
                 telegramSyncedReady={telegramSyncedReady}
                 isWebMode={isWebMode}
-                disableAlerts={true}
+                disableAlerts={false}
                 splitRole="combined_bottom"
               />
             </div>
