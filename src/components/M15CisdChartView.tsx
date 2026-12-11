@@ -45,7 +45,6 @@ import {
   planNextCisdCloseDelta,
   tickFormingCisdBar,
 } from '../lib/m15CisdSimulator';
-import { detectMarketStructure } from '../lib/marketStructureDetector';
 import type { SignalLogRecord } from '../lib/sheetsApi';
 import type { AlertDirection } from '../lib/mql5Generator';
 import {
@@ -227,7 +226,6 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const alertsDisabled = Boolean(disableAlerts);
 
   const [feedMode, setFeedMode] = useState<'live' | 'sim'>('live');
-  const [showMarketStructure, setShowMarketStructure] = useState(true);
   const [directionFilter, setDirectionFilter] = useState<AlertDirection>('both');
   const [seriesState, setSeriesState] = useState(() =>
     generateInitialCisdSeries(symbol, activeTimeframe)
@@ -1159,38 +1157,6 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
     intrabarTestingDir,
   ]);
 
-  const structureResult = useMemo(
-    () => detectMarketStructure(seriesState.bars, { excludeLastBar: true }),
-    [seriesState.bars]
-  );
-
-  const visibleStructure = useMemo(() => {
-    const swings = structureResult.swings
-      .filter((s) => s.index >= visibleStartIdx && s.index < visibleStartIdx + visibleBars.length)
-      .slice(-36)
-      .map((s) => ({
-        ...s,
-        visIdx: s.index - visibleStartIdx,
-      }));
-    const breaks = structureResult.breaks
-      .filter((b) => b.breakIndex >= visibleStartIdx && b.breakIndex < visibleStartIdx + visibleBars.length)
-      .slice(-24)
-      .map((b) => ({
-        ...b,
-        visStart: Math.max(0, b.originIndex - visibleStartIdx),
-        visBreak: Math.min(visibleBars.length - 1, b.breakIndex - visibleStartIdx),
-      }));
-    const protLowVisIdx =
-      structureResult.summary.protectedLowIndex !== null
-        ? Math.max(0, structureResult.summary.protectedLowIndex - visibleStartIdx)
-        : null;
-    const protHighVisIdx =
-      structureResult.summary.protectedHighIndex !== null
-        ? Math.max(0, structureResult.summary.protectedHighIndex - visibleStartIdx)
-        : null;
-    return { swings, breaks, protLowVisIdx, protHighVisIdx };
-  }, [structureResult, visibleStartIdx, visibleBars.length]);
-
   const chartMetrics = useMemo(() => {
     const fallbackStart = Math.max(0, visibleBars.length - 85);
     const fallbackEnd = Math.max(0, visibleBars.length - 1);
@@ -1215,14 +1181,6 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         highs.push(watch.level);
         lows.push(watch.level);
       }
-      if (showMarketStructure) {
-        if (structureResult.summary.protectedLow !== null) {
-          lows.push(structureResult.summary.protectedLow);
-        }
-        if (structureResult.summary.protectedHigh !== null) {
-          highs.push(structureResult.summary.protectedHigh);
-        }
-      }
     }
     const maxPrice = highs.length ? Math.max(...highs) : spec.basePrice + 10;
     const minPrice = lows.length ? Math.min(...lows) : spec.basePrice - 10;
@@ -1242,9 +1200,6 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
     viewBarRange,
     visibleSegments,
     activeWatchSegments,
-    showMarketStructure,
-    structureResult.summary.protectedLow,
-    structureResult.summary.protectedHigh,
     spec.basePrice,
     spec.stepSize,
     yZoom,
@@ -2137,51 +2092,6 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                   </span>
                 )}
               </div>
-              {showMarketStructure && structureResult.summary.bias && (
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-[11px] font-mono tabular-nums text-slate-300">
-                  {structureResult.summary.bias === 'BULLISH' ? (
-                    <>
-                      <span className="text-teal-300 font-semibold">
-                        Protected Low {structureResult.summary.protectedLow !== null ? structureResult.summary.protectedLow.toFixed(spec.digits) : '-'}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
-                      <span className="text-emerald-300">
-                        HH {structureResult.summary.hhPrice !== null ? structureResult.summary.hhPrice.toFixed(spec.digits) : '-'}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
-                      <span className="text-sky-300">
-                        HL {structureResult.summary.hlPrice !== null ? structureResult.summary.hlPrice.toFixed(spec.digits) : '-'}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-amber-300 font-semibold">
-                        Protected High {structureResult.summary.protectedHigh !== null ? structureResult.summary.protectedHigh.toFixed(spec.digits) : '-'}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
-                      <span className="text-rose-300">
-                        LL {structureResult.summary.llPrice !== null ? structureResult.summary.llPrice.toFixed(spec.digits) : '-'}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
-                      <span className="text-orange-300">
-                        LH {structureResult.summary.lhPrice !== null ? structureResult.summary.lhPrice.toFixed(spec.digits) : '-'}
-                      </span>
-                    </>
-                  )}
-                  <span aria-hidden="true" className="text-slate-600">·</span>
-                  <span
-                    className={`font-sans font-medium ${
-                      structureResult.summary.ruleStatus === 'UPTREND_BROKEN_CHOCH'
-                        ? 'text-rose-300'
-                        : structureResult.summary.ruleStatus === 'DOWNTREND_BROKEN_CHOCH'
-                        ? 'text-emerald-300'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {structureResult.summary.statusHeadline}
-                  </span>
-                </div>
-              )}
             </div>
 
             {/* Top-Right Timeframe + Trend Badge + M15-Only Bar-by-Bar Winner Pill */}
@@ -2317,19 +2227,6 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
               <span>เลื่อน ↕</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowMarketStructure((v) => !v)}
-              aria-pressed={showMarketStructure}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                showMarketStructure
-                  ? 'border-teal-400/60 bg-teal-500/18 text-teal-300'
-                  : 'border-slate-700/70 bg-[#111a2e] text-slate-300 hover:bg-slate-800/80'
-              }`}
-            >
-              <span>โครงสร้าง HH/HL</span>
             </button>
           </div>
 
@@ -2540,171 +2437,6 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                       fill="#cbd5e1"
                       shapeRendering="optimizeSpeed"
                     />
-                  )}
-
-                  {/* Market Structure Overlay: BOS / CHoCH + Active Protected Low/High + HH/HL/LH/LL */}
-                  {showMarketStructure && (
-                    <g>
-                      {visibleStructure.breaks.map((brk) => {
-                        const yBrk = priceToY(brk.level);
-                        const x1 = plotLeft + 6 + brk.visStart * slotW + slotW / 2;
-                        const x2 = plotLeft + 6 + brk.visBreak * slotW + slotW / 2;
-                        const isChoch = brk.kind === 'CHoCH';
-                        const isBull = brk.direction === 'BULLISH';
-                        const brkColor = isChoch
-                          ? isBull
-                            ? '#34d399'
-                            : '#fb7185'
-                          : isBull
-                          ? '#2dd4bf'
-                          : '#f59e0b';
-                        const labelX = (x1 + x2) / 2;
-                        return (
-                          <g key={`ms-brk-${brk.id}`}>
-                            <line
-                              x1={x1}
-                              y1={yBrk}
-                              x2={x2}
-                              y2={yBrk}
-                              stroke={brkColor}
-                              strokeWidth={isChoch ? '2' : '1.4'}
-                              strokeDasharray={isChoch ? '6 3' : '4 3'}
-                              opacity={0.92}
-                            />
-                            <text
-                              x={labelX}
-                              y={isBull ? yBrk - 4 : yBrk + 11}
-                              textAnchor="middle"
-                              fontSize="9.5"
-                              fontWeight="700"
-                              fill={brkColor}
-                              className="font-mono"
-                            >
-                              {brk.kind}
-                            </text>
-                          </g>
-                        );
-                      })}
-
-                      {structureResult.summary.bias === 'BULLISH' &&
-                        structureResult.summary.protectedLow !== null && (
-                          <g>
-                            {(() => {
-                              const yProt = priceToY(structureResult.summary.protectedLow);
-                              const xStart =
-                                visibleStructure.protLowVisIdx !== null
-                                  ? plotLeft + 6 + visibleStructure.protLowVisIdx * slotW + slotW / 2
-                                  : plotLeft + 6;
-                              const xEnd = Math.min(
-                                plotRight - 4,
-                                plotLeft + 6 + Math.max(0, visibleBars.length - 1) * slotW + slotW * 4.5
-                              );
-                              return (
-                                <>
-                                  <line
-                                    x1={xStart}
-                                    y1={yProt}
-                                    x2={xEnd}
-                                    y2={yProt}
-                                    stroke="#14b8a6"
-                                    strokeWidth="2"
-                                    opacity={0.92}
-                                  />
-                                  <text
-                                    x={xEnd - 2}
-                                    y={yProt + 12}
-                                    textAnchor="end"
-                                    fontSize="10"
-                                    fontWeight="700"
-                                    fill="#2dd4bf"
-                                    className="font-sans"
-                                  >
-                                    Protected Low {structureResult.summary.protectedLow.toFixed(spec.digits)}
-                                  </text>
-                                </>
-                              );
-                            })()}
-                          </g>
-                        )}
-
-                      {structureResult.summary.bias === 'BEARISH' &&
-                        structureResult.summary.protectedHigh !== null && (
-                          <g>
-                            {(() => {
-                              const yProt = priceToY(structureResult.summary.protectedHigh);
-                              const xStart =
-                                visibleStructure.protHighVisIdx !== null
-                                  ? plotLeft + 6 + visibleStructure.protHighVisIdx * slotW + slotW / 2
-                                  : plotLeft + 6;
-                              const xEnd = Math.min(
-                                plotRight - 4,
-                                plotLeft + 6 + Math.max(0, visibleBars.length - 1) * slotW + slotW * 4.5
-                              );
-                              return (
-                                <>
-                                  <line
-                                    x1={xStart}
-                                    y1={yProt}
-                                    x2={xEnd}
-                                    y2={yProt}
-                                    stroke="#f59e0b"
-                                    strokeWidth="2"
-                                    opacity={0.92}
-                                  />
-                                  <text
-                                    x={xEnd - 2}
-                                    y={yProt - 5}
-                                    textAnchor="end"
-                                    fontSize="10"
-                                    fontWeight="700"
-                                    fill="#fbbf24"
-                                    className="font-sans"
-                                  >
-                                    Protected High {structureResult.summary.protectedHigh.toFixed(spec.digits)}
-                                  </text>
-                                </>
-                              );
-                            })()}
-                          </g>
-                        )}
-
-                      {visibleStructure.swings.map((sw) => {
-                        const xSw = plotLeft + 6 + sw.visIdx * slotW + slotW / 2;
-                        const ySw = priceToY(sw.price);
-                        const isHigh = sw.type === 'HIGH';
-                        const fill =
-                          sw.isProtected
-                            ? isHigh
-                              ? '#fbbf24'
-                              : '#2dd4bf'
-                            : sw.label === 'HH' || sw.label === 'HL' || sw.label === 'H'
-                            ? '#34d399'
-                            : '#fb7185';
-                        return (
-                          <g key={`ms-sw-${sw.id}`}>
-                            <circle
-                              cx={xSw}
-                              cy={ySw}
-                              r={sw.isProtected ? 3.2 : 2.1}
-                              fill={fill}
-                              stroke="#0a101d"
-                              strokeWidth="1"
-                            />
-                            <text
-                              x={xSw}
-                              y={isHigh ? ySw - 7 : ySw + 13}
-                              textAnchor="middle"
-                              fontSize={sw.isProtected ? '10.5' : '9.5'}
-                              fontWeight="700"
-                              fill={fill}
-                              className="font-mono"
-                            >
-                              {sw.isProtected ? `${sw.label}*` : sw.label}
-                            </text>
-                          </g>
-                        );
-                      })}
-                    </g>
                   )}
 
                   {hoveredIdx !== null && visibleBars[hoveredIdx] && (

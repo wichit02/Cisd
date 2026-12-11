@@ -29,14 +29,13 @@ interface MonitorEventItem {
   timestamp: string;
   symbol: string;
   timeframe?: string;
-  strategy?: 'AO' | 'CISD' | 'STOCH' | 'MS';
+  strategy?: 'AO' | 'CISD' | 'STOCH';
   signal: 'BUY' | 'SELL';
   price: number;
   cisdLevel?: number | null;
   stochK?: number | null;
   stochSide?: 'ABOVE_50' | 'BELOW_50' | 'OVER_80' | 'UNDER_20' | null;
   t01Round?: number | null;
-  msEventCode?: string;
   deliveredWebPushCount: number;
   deliveredToTelegram?: boolean;
   telegramError?: string;
@@ -67,10 +66,6 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
     'XAUUSD',
   ]);
   const [stochM1Enabled, setStochM1Enabled] = useState<boolean>(true);
-  const [msAlertEnabled, setMsAlertEnabled] = useState<boolean>(true);
-  const [msAlertTimeframes, setMsAlertTimeframes] = useState<Array<'H4' | 'M15' | 'M5'>>([
-    'M15',
-  ]);
 
   const [hasSavedToken, setHasSavedToken] = useState(false);
   const [savedTokenMasked, setSavedTokenMasked] = useState('');
@@ -136,20 +131,6 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       }
       if (typeof data.stochM1Enabled === 'boolean') {
         setStochM1Enabled(data.stochM1Enabled);
-      }
-      if (typeof data.msAlertEnabled === 'boolean') {
-        setMsAlertEnabled(data.msAlertEnabled);
-      }
-      if (Array.isArray(data.msAlertTimeframes)) {
-        const validTfs = data.msAlertTimeframes
-          .map((t: string) => String(t).toUpperCase())
-          .filter(
-            (t: string): t is 'H4' | 'M15' | 'M5' =>
-              t === 'H4' || t === 'M15' || t === 'M5'
-          );
-        if (validTfs.length > 0) {
-          setMsAlertTimeframes(validTfs);
-        }
       }
       if (Array.isArray(data.events)) {
         setEvents(data.events);
@@ -309,8 +290,6 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
           m15StandaloneAlerts: false,
           symbols: monitoredSymbols,
           stochM1Enabled,
-          msAlertEnabled,
-          msAlertTimeframes,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -368,8 +347,6 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
           m15StandaloneAlerts: false,
           symbols: monitoredSymbols,
           stochM1Enabled,
-          msAlertEnabled,
-          msAlertTimeframes,
         }),
       });
 
@@ -656,9 +633,9 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
 
         {/* Signal Systems Settings */}
         <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
-          <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-3 dark:border-slate-800 dark:bg-slate-900/70">
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2 dark:border-slate-800 dark:bg-slate-900/70">
             <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              ระบบสัญญาณที่เปิดรับการแจ้งเตือน
+              ระบบสัญญาณที่เปิดรับการแจ้งเตือน (M5 · WPR 14 + MA 20)
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -681,67 +658,13 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                 WPR(14) + MA(20) · M5
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !msAlertEnabled;
-                  setMsAlertEnabled(next);
-                  void fetch('/api/monitor/config', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ msAlertEnabled: next }),
-                  }).catch(() => {});
-                }}
-                className={`h-8 rounded-md px-3 font-mono text-xs font-semibold transition-colors ${
-                  msAlertEnabled
-                    ? 'bg-slate-900 text-white dark:bg-blue-600'
-                    : 'border border-slate-200 bg-white text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                }`}
-              >
-                โครงสร้าง HH/HL · CHoCH
-              </button>
-
               <span className="rounded-md border border-slate-200 bg-white/80 px-2.5 py-1 text-[11px] font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-400">
-                CISD M15: ดูแนวโน้มอย่างเดียว
+                CISD M15: ปิดแจ้งเตือนแล้ว (ดูแนวโน้มอย่างเดียว)
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                Timeframe แจ้งเตือนโครงสร้างตลาด (Protected Low/High):
-              </span>
-              {(['H4', 'M15', 'M5'] as const).map((tf) => {
-                const active = msAlertTimeframes.includes(tf);
-                return (
-                  <button
-                    key={`tg-ms-tf-${tf}`}
-                    type="button"
-                    onClick={() => {
-                      if (active && msAlertTimeframes.length <= 1) return;
-                      const next = active
-                        ? msAlertTimeframes.filter((t) => t !== tf)
-                        : [...msAlertTimeframes, tf];
-                      setMsAlertTimeframes(next);
-                      void fetch('/api/monitor/config', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ msAlertTimeframes: next }),
-                      }).catch(() => {});
-                    }}
-                    className={`h-7 rounded-md px-2.5 font-mono text-[11px] font-semibold transition-colors ${
-                      active
-                        ? 'bg-slate-900 text-white dark:bg-blue-600'
-                        : 'border border-slate-200 bg-white text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {tf}
-                  </button>
-                );
-              })}
-            </div>
-
-            <p className="pt-0.5 text-xs text-slate-600 dark:text-slate-400">
-              WPR M5: ปิดโซน 80/20 แล้วย้อนปิดตัด -50 เทียบ MA20 · โครงสร้างตลาด: ปิดหลุด Protected Low/High (CHoCH) และยืนยันขาตาม LH+LL / HL+HH
+            <p className="pt-1 text-xs text-slate-600 dark:text-slate-400">
+              SELL: ปิด &gt; -20 แล้วย้อนปิด &lt; -50 &amp; ต่ำกว่า MA20 (เตือนครั้งเดียวจนกว่าจะปิด &lt; -80) · BUY: ปิด &lt; -80 แล้วย้อนปิด &gt; -50 &amp; สูงกว่า MA20 (เตือนครั้งเดียวจนกว่าจะปิด &gt; -20)
             </p>
 
             <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
@@ -926,25 +849,13 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                             : 'text-rose-700 dark:text-rose-400'
                         }`}
                       >
-                        {ev.strategy === 'MS'
-                          ? ev.msEventCode === 'BULLISH_CHOCH_BROKEN'
-                            ? 'CHoCH ขาขึ้นเสีย'
-                            : ev.msEventCode === 'BEARISH_BOS_CONFIRMED'
-                            ? 'ยืนยัน LH+LL'
-                            : ev.msEventCode === 'BEARISH_CHOCH_BROKEN'
-                            ? 'CHoCH ขาลงเสีย'
-                            : ev.msEventCode === 'BULLISH_BOS_CONFIRMED'
-                            ? 'ยืนยัน HL+HH'
-                            : `MS ${ev.signal}`
-                          : ev.strategy === 'STOCH'
+                        {ev.strategy === 'STOCH'
                           ? `WPR(14) ${ev.signal}`
                           : ev.signal}
                       </span>
                       <span className="font-medium text-slate-900 dark:text-slate-100">{ev.symbol}</span>
                       <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                        {ev.strategy === 'MS'
-                          ? `MS ${ev.timeframe || 'M15'}`
-                          : ev.strategy === 'STOCH'
+                        {ev.strategy === 'STOCH'
                           ? `${ev.timeframe || 'M5'} ${ev.signal === 'SELL' ? '< -50' : '> -50'}`
                           : `${ev.strategy || 'CISD'} ${ev.timeframe || 'M15'}`}
                       </span>

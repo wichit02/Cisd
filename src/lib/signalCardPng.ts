@@ -8,12 +8,6 @@ export interface SignalCardParams {
   symbol: string;
   signal: 'BUY' | 'SELL';
   stochK: number | null;
-  strategy?: 'STOCH' | 'MS';
-  timeframe?: string;
-  msEventCode?: string;
-  msHeaderText?: string;
-  msConditionText?: string;
-  msLevelText?: string;
   timestampIso?: string;
   mode?: 'live' | 'sim';
   isTest?: boolean;
@@ -268,49 +262,20 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
       });
 
   const prefix = params.isTest ? '[ทดสอบ] ' : params.mode === 'sim' ? '[จำลอง] ' : '';
-  const tfLabel = params.timeframe || 'M15';
 
-  let headerText = '';
-  let conditionText = '';
-  let valueText = '';
+  const headerText = `${prefix}${
+    isSell ? 'M5 SELL · WPR(14) + MA(20)' : 'M5 BUY · WPR(14) + MA(20)'
+  }  ·  ${sym}`;
 
-  if (params.strategy === 'MS') {
-    const ev = params.msEventCode;
-    const defaultHeader =
-      ev === 'BULLISH_CHOCH_BROKEN'
-        ? `${tfLabel} โครงสร้างขาขึ้นเสีย (CHoCH)`
-        : ev === 'BEARISH_BOS_CONFIRMED'
-        ? `${tfLabel} ยืนยันโครงสร้างขาลง (LH + LL)`
-        : ev === 'BEARISH_CHOCH_BROKEN'
-        ? `${tfLabel} โครงสร้างขาลงเสีย (CHoCH)`
-        : `${tfLabel} ยืนยันโครงสร้างขาขึ้น (HL + HH)`;
-    const defaultCondition =
-      ev === 'BULLISH_CHOCH_BROKEN'
-        ? 'เงื่อนไข: ราคาปิดต่ำกว่า Protected Low'
-        : ev === 'BEARISH_BOS_CONFIRMED'
-        ? 'เงื่อนไข: เกิด LH และปิดหลุดทำ LL'
-        : ev === 'BEARISH_CHOCH_BROKEN'
-        ? 'เงื่อนไข: ราคาปิดสูงกว่า Protected High'
-        : 'เงื่อนไข: เกิด HL และปิดทะลุทำ HH';
+  const conditionText = isSell
+    ? 'เงื่อนไข (M5): WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20'
+    : 'เงื่อนไข (M5): WPR < -80 ขึ้นปิด > -50 & สูงกว่า MA20';
 
-    headerText = `${prefix}${params.msHeaderText || defaultHeader}  ·  ${sym}`;
-    conditionText = params.msConditionText || defaultCondition;
-    valueText = params.msLevelText || `ระดับโครงสร้าง: ${params.stochK !== null ? params.stochK.toFixed(2) : '-'}`;
-  } else {
-    headerText = `${prefix}${
-      isSell ? 'M5 SELL · WPR(14) + MA(20)' : 'M5 BUY · WPR(14) + MA(20)'
-    }  ·  ${sym}`;
-
-    conditionText = isSell
-      ? 'เงื่อนไข (M5): WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20'
-      : 'เงื่อนไข (M5): WPR < -80 ขึ้นปิด > -50 & สูงกว่า MA20';
-
-    const wprText =
-      typeof params.stochK === 'number' && Number.isFinite(params.stochK)
-        ? params.stochK.toFixed(2)
-        : '-';
-    valueText = `ค่า WPR(14): ${wprText}`;
-  }
+  const wprText =
+    typeof params.stochK === 'number' && Number.isFinite(params.stochK)
+      ? params.stochK.toFixed(2)
+      : '-';
+  const valueText = `ค่า WPR(14): ${wprText}`;
   const timeLineText = `เวลาปิดแท่ง : ${timeText} น.`;
 
   const width = 1000;

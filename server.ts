@@ -15,13 +15,6 @@ import {
   type StochSignalMode,
   type WprMa20AlertState,
 } from './src/lib/stochDetector.ts';
-import {
-  detectMarketStructure,
-  type MarketStructureResult,
-  type StructureBreakSegment,
-  type StructureEventCode,
-  type StructureRawOhlcBar,
-} from './src/lib/marketStructureDetector.ts';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof webpushTypes;
@@ -59,9 +52,6 @@ const AO_TIMEFRAME_ORDER: AoTimeframe[] = ['M5'];
 type CisdTimeframe = 'M15' | 'H4';
 const CISD_TIMEFRAME_ORDER: CisdTimeframe[] = ['M15'];
 const CISD_CHART_TIMEFRAMES: CisdTimeframe[] = ['H4', 'M15'];
-
-type StructureTimeframe = 'H4' | 'M15' | 'M5';
-const STRUCTURE_TIMEFRAMES: StructureTimeframe[] = ['H4', 'M15', 'M5'];
 
 type StochSide = 'ABOVE_50' | 'BELOW_50';
 
@@ -127,7 +117,7 @@ interface MonitorAlertEvent {
   timestamp: string;
   symbol: TradingSymbol;
   timeframe?: string;
-  strategy?: 'AO' | 'CISD' | 'STOCH' | 'MS';
+  strategy?: 'AO' | 'CISD' | 'STOCH';
   signal: 'BUY' | 'SELL';
   aoPrev: number;
   aoCurr: number;
@@ -136,7 +126,6 @@ interface MonitorAlertEvent {
   stochSide?: StochSide | null;
   t01Round?: number | null;
   t01BiasBarIso?: string | null;
-  msEventCode?: StructureEventCode;
   price: number;
   deliveredToNtfy: boolean;
   deliveredToTelegram: boolean;
@@ -240,11 +229,6 @@ interface PersistedServerState {
   stochM1Enabled: boolean;
   stochM1Direction: 'both' | 'below50_only' | 'above50_only';
   t01BySymbol: Record<TradingSymbol, SymbolT01PersistedState>;
-  msAlertEnabled: boolean;
-  msAlertTimeframes: StructureTimeframe[];
-  msSeedVersion?: string;
-  msLastProcessedBarByKey: Record<string, string>;
-  msLastAlertKeyByKey: Record<string, string>;
   symbols: TradingSymbol[];
   ntfyTopic: string;
   telegramBotToken: string;
@@ -472,29 +456,6 @@ function loadPersistedState(): PersistedServerState {
           typeof parsed.stochM1Enabled === 'boolean' ? parsed.stochM1Enabled : true,
         stochM1Direction: normalizedStochDirection,
         t01BySymbol,
-        msAlertEnabled:
-          typeof parsed.msAlertEnabled === 'boolean' ? parsed.msAlertEnabled : true,
-        msAlertTimeframes: (() => {
-          if (Array.isArray(parsed.msAlertTimeframes)) {
-            const valid = parsed.msAlertTimeframes
-              .map((t) => String(t).toUpperCase())
-              .filter((t): t is StructureTimeframe =>
-                STRUCTURE_TIMEFRAMES.includes(t as StructureTimeframe)
-              );
-            if (valid.length > 0) return Array.from(new Set(valid));
-          }
-          return ['M15'];
-        })(),
-        msSeedVersion:
-          typeof parsed.msSeedVersion === 'string' ? parsed.msSeedVersion : undefined,
-        msLastProcessedBarByKey:
-          parsed.msLastProcessedBarByKey && typeof parsed.msLastProcessedBarByKey === 'object'
-            ? parsed.msLastProcessedBarByKey
-            : {},
-        msLastAlertKeyByKey:
-          parsed.msLastAlertKeyByKey && typeof parsed.msLastAlertKeyByKey === 'object'
-            ? parsed.msLastAlertKeyByKey
-            : {},
         symbols,
         ntfyTopic:
           typeof parsed.ntfyTopic === 'string' && parsed.ntfyTopic
@@ -620,11 +581,6 @@ function loadPersistedState(): PersistedServerState {
       BTCUSD: createDefaultSymbolT01State(),
       XAUUSD: createDefaultSymbolT01State(),
     },
-    msAlertEnabled: true,
-    msAlertTimeframes: ['M15'],
-    msSeedVersion: 'MS_CHOCH_BOS_V1',
-    msLastProcessedBarByKey: {},
-    msLastAlertKeyByKey: {},
     symbols: [...DEFAULT_ALERT_SYMBOLS],
     ntfyTopic: envNtfy,
     telegramBotToken: envTgToken,
@@ -3565,131 +3521,10 @@ function escapeTelegramHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
-interface StructureFeedResult {
-  symbol: TradingSymbol;
-  timeframe: StructureTimeframe;
-  source: string;
-  feedProvider?: 'xm_bridge' | 'cfd_ws' | 'yahoo_fallback';
-  brokerSymbol?: string;
-  marketState: string;
-  fetchedAt: string;
-  bars: StructureRawOhlcBar[];
-  detection: MarketStructureResult;
-}
-
-async function getLiveStructureFeed(
-  symbol: TradingSymbol,
-  timeframe: StructureTimeframe = 'M15',
-  forceFresh = false
-): Promise<StructureFeedResult> {
-  if (timeframe === 'M5') {
-    const stochFeed = await getLiveStochM1Feed(symbol, forceFresh, 'M5');
-    const rawBars: StructureRawOhlcBar[] = stochFeed.bars.map((b, idx) => ({
-      index: idx,
-      timeLabel: b.timeLabel,
-      timestampIso: b.timestampIso,
-      open: b.open,
-      high: b.high,
-      low: b.low,
-      close: b.close,
-    }));
-    return {
-      symbol,
-      timeframe,
-      source: stochFeed.source,
-      feedProvider: stochFeed.feedProvider,
-      brokerSymbol: stochFeed.brokerSymbol,
-      marketState: stochFeed.marketState,
-      fetchedAt: stochFeed.fetchedAt,
-      bars: rawBars,
-      detection: detectMarketStructure(rawBars, { excludeLastBar: true }),
-    };
-  }
-
-  const cisdFeed = await getLiveCisdFeed(symbol, timeframe, forceFresh);
-  const rawBars: StructureRawOhlcBar[] = cisdFeed.bars.map((b, idx) => ({
-    index: idx,
-    timeLabel: b.timeLabel,
-    timestampIso: b.timestampIso,
-    open: b.open,
-    high: b.high,
-    low: b.low,
-    close: b.close,
-  }));
-  return {
-    symbol,
-    timeframe,
-    source: cisdFeed.source,
-    feedProvider: cisdFeed.feedProvider,
-    brokerSymbol: cisdFeed.brokerSymbol,
-    marketState: cisdFeed.marketState,
-    fetchedAt: cisdFeed.fetchedAt,
-    bars: rawBars,
-    detection: detectMarketStructure(rawBars, { excludeLastBar: true }),
-  };
-}
-
-function getMsAlertTexts(
-  eventCode: StructureEventCode,
-  symbol: string,
-  timeframe: string,
-  level: number,
-  closePrice: number
-): {
-  signal: 'BUY' | 'SELL';
-  title: string;
-  body: string;
-  headerText: string;
-  conditionText: string;
-  levelText: string;
-} {
-  const lvlTxt = Number.isFinite(level) ? level.toFixed(2) : '-';
-  const clsTxt = Number.isFinite(closePrice) ? closePrice.toFixed(2) : '-';
-
-  if (eventCode === 'BULLISH_CHOCH_BROKEN') {
-    return {
-      signal: 'SELL',
-      title: `🔴 ${timeframe} โครงสร้างขาขึ้นเสีย (CHoCH) · ${symbol}`,
-      body: `${symbol} ${timeframe}: ราคาปิดต่ำกว่า Protected Low (${lvlTxt}) | ปิด ${clsTxt}`,
-      headerText: `${timeframe} โครงสร้างขาขึ้นเสีย (CHoCH)`,
-      conditionText: `เงื่อนไข: ราคาปิดต่ำกว่า Protected Low (${lvlTxt})`,
-      levelText: `ราคาปิดแท่ง: ${clsTxt} (รอ LH + LL)`,
-    };
-  }
-  if (eventCode === 'BEARISH_BOS_CONFIRMED') {
-    return {
-      signal: 'SELL',
-      title: `🔴 ${timeframe} เกิด LH + LL ยืนยันขาลง · ${symbol}`,
-      body: `${symbol} ${timeframe}: ยืนยันโครงสร้างขาลงมากขึ้น ปิดหลุด (${lvlTxt}) | ปิด ${clsTxt}`,
-      headerText: `${timeframe} ยืนยันโครงสร้างขาลง (LH + LL)`,
-      conditionText: `เงื่อนไข: เกิด LH และปิดหลุดทำ LL (${lvlTxt})`,
-      levelText: `ราคาปิดแท่ง: ${clsTxt}`,
-    };
-  }
-  if (eventCode === 'BEARISH_CHOCH_BROKEN') {
-    return {
-      signal: 'BUY',
-      title: `🟢 ${timeframe} โครงสร้างขาลงเสีย (CHoCH) · ${symbol}`,
-      body: `${symbol} ${timeframe}: ราคาปิดสูงกว่า Protected High (${lvlTxt}) | ปิด ${clsTxt}`,
-      headerText: `${timeframe} โครงสร้างขาลงเสีย (CHoCH)`,
-      conditionText: `เงื่อนไข: ราคาปิดสูงกว่า Protected High (${lvlTxt})`,
-      levelText: `ราคาปิดแท่ง: ${clsTxt} (รอ HL + HH)`,
-    };
-  }
-  return {
-    signal: 'BUY',
-    title: `🟢 ${timeframe} เกิด HL + HH ยืนยันขาขึ้น · ${symbol}`,
-    body: `${symbol} ${timeframe}: ยืนยันโครงสร้างขาขึ้นมากขึ้น ปิดทะลุ (${lvlTxt}) | ปิด ${clsTxt}`,
-    headerText: `${timeframe} ยืนยันโครงสร้างขาขึ้น (HL + HH)`,
-    conditionText: `เงื่อนไข: เกิด HL และปิดทะลุทำ HH (${lvlTxt})`,
-    levelText: `ราคาปิดแท่ง: ${clsTxt}`,
-  };
-}
-
 function formatTelegramSignalMessage(params: {
   symbol: string;
   timeframe: string;
-  strategy?: 'AO' | 'CISD' | 'STOCH' | 'MS';
+  strategy?: 'AO' | 'CISD' | 'STOCH';
   signal: 'BUY' | 'SELL';
   aoPrev: number;
   aoCurr: number;
@@ -3697,7 +3532,6 @@ function formatTelegramSignalMessage(params: {
   cisdLevel?: number | null;
   stochK?: number | null;
   t01Round?: number | null;
-  msEventCode?: StructureEventCode;
   mode: 'live' | 'sim';
   timestampIso?: string;
 }): string {
@@ -3710,27 +3544,6 @@ function formatTelegramSignalMessage(params: {
     hour12: false,
     timeZone: 'Asia/Bangkok',
   });
-
-  if (params.strategy === 'MS') {
-    const ev =
-      params.msEventCode ||
-      (params.signal === 'SELL' ? 'BULLISH_CHOCH_BROKEN' : 'BEARISH_CHOCH_BROKEN');
-    const txt = getMsAlertTexts(
-      ev,
-      params.symbol,
-      params.timeframe || 'M15',
-      params.cisdLevel ?? params.aoPrev ?? 0,
-      params.price ?? params.aoCurr ?? 0
-    );
-    const simTag = params.mode === 'sim' ? '[จำลอง] ' : '';
-    return [
-      `<b>${simTag}${escapeTelegramHtml(txt.headerText)}  ·  ${escapeTelegramHtml(params.symbol)}</b>`,
-      '──────────────',
-      escapeTelegramHtml(txt.conditionText),
-      escapeTelegramHtml(txt.levelText),
-      `เวลาปิดแท่ง : ${escapeTelegramHtml(timeText)} น.`,
-    ].join('\n');
-  }
 
   if (params.strategy === 'STOCH') {
     const isSell = params.signal === 'SELL';
@@ -3970,12 +3783,6 @@ async function sendTelegramPhotoCard(
     symbol: string;
     signal: 'BUY' | 'SELL';
     stochK: number | null;
-    strategy?: 'STOCH' | 'MS';
-    timeframe?: string;
-    msEventCode?: StructureEventCode;
-    msHeaderText?: string;
-    msConditionText?: string;
-    msLevelText?: string;
     timestampIso?: string;
     mode?: 'live' | 'sim';
     isTest?: boolean;
@@ -4042,20 +3849,15 @@ async function sendTelegramPhotoCard(
         });
     const prefix = cardParams.isTest ? '[ทดสอบ] ' : cardParams.mode === 'sim' ? '[จำลอง] ' : '';
     const badge = cardParams.signal === 'SELL' ? '🔴' : '🟢';
-    let caption = '';
-    if (cardParams.strategy === 'MS') {
-      caption = `${prefix}${badge} ${cardParams.msHeaderText || `${cardParams.timeframe || 'M15'} Market Structure`} · ${cardParams.symbol} | ${cardParams.msConditionText || ''} | ${timeText} น.`;
-    } else {
-      const dirTxt =
-        cardParams.signal === 'SELL'
-          ? 'SELL (WPR < -50 & < MA20)'
-          : 'BUY (WPR > -50 & > MA20)';
-      const wprTxt =
-        typeof cardParams.stochK === 'number' && Number.isFinite(cardParams.stochK)
-          ? cardParams.stochK.toFixed(2)
-          : '-';
-      caption = `${prefix}${badge} M5 ${dirTxt} · ${cardParams.symbol} | ค่า ${wprTxt} | ${timeText} น.`;
-    }
+    const dirTxt =
+      cardParams.signal === 'SELL'
+        ? 'SELL (WPR < -50 & < MA20)'
+        : 'BUY (WPR > -50 & > MA20)';
+    const wprTxt =
+      typeof cardParams.stochK === 'number' && Number.isFinite(cardParams.stochK)
+        ? cardParams.stochK.toFixed(2)
+        : '-';
+    const caption = `${prefix}${badge} M5 ${dirTxt} · ${cardParams.symbol} | ค่า ${wprTxt} | ${timeText} น.`;
     const photoBytes = new Uint8Array(pngBuffer);
 
     let lastError = 'ส่งรูปแจ้งเตือนเข้า Telegram ไม่สำเร็จ';
@@ -4165,7 +3967,7 @@ async function broadcastWebPush(payload: {
 }
 
 async function runBackgroundMonitorCycle() {
-  if ((!persisted.stochM1Enabled && !persisted.msAlertEnabled) || monitorRuntime.isRunningCycle) {
+  if (!persisted.stochM1Enabled || monitorRuntime.isRunningCycle) {
     return;
   }
   const activeSymbols =
@@ -4428,203 +4230,6 @@ async function runBackgroundMonitorCycle() {
             }
           } catch {
             // Keep polling M5 WPR on next cycle
-          }
-        }
-
-        // 2) Market Structure CHoCH (Protected Low / Protected High broken) + Confirmed LH+LL / HL+HH alerts
-        if (persisted.msAlertEnabled && persisted.msAlertTimeframes.length > 0) {
-          for (const msTf of persisted.msAlertTimeframes) {
-            try {
-              const msFeed = await getLiveStructureFeed(sym, msTf);
-              const bars = msFeed.bars;
-              const closedStates = msFeed.detection.barStates;
-              if (bars.length < 10 || closedStates.length === 0) continue;
-
-              const stateKey = `${sym}_${msTf}`;
-              const tfMinutes = msTf === 'H4' ? 240 : msTf === 'M5' ? 5 : 15;
-              const maxAgeMin = msTf === 'H4' ? 250 : msTf === 'M5' ? 6 : 18;
-
-              if (
-                persisted.msSeedVersion !== 'MS_CHOCH_BOS_V1' ||
-                !persisted.msLastProcessedBarByKey[stateKey]
-              ) {
-                let lastHistoricIso: string | null = null;
-                for (let i = 0; i < bars.length - 1; i++) {
-                  const bCloseMs = new Date(bars[i].timestampIso).getTime() + tfMinutes * 60000;
-                  if (
-                    i === bars.length - 2 &&
-                    bCloseMs >= monitorRuntime.serverBootMs - 5_000 &&
-                    Date.now() - bCloseMs <= maxAgeMin * 60_000
-                  ) {
-                    continue;
-                  }
-                  lastHistoricIso = bars[i].timestampIso;
-                }
-                if (lastHistoricIso) {
-                  persisted.msLastProcessedBarByKey[stateKey] = lastHistoricIso;
-                }
-                persisted.msSeedVersion = 'MS_CHOCH_BOS_V1';
-                syncPersistence();
-              }
-
-              const latestClosedState = closedStates[closedStates.length - 1];
-              const brk: StructureBreakSegment | null = latestClosedState?.breakEvent ?? null;
-              if (!brk) continue;
-
-              const isAlertable =
-                brk.kind === 'CHoCH' || (brk.kind === 'BOS' && brk.confirmedFollowingLeg);
-              if (!isAlertable) continue;
-
-              const barMs = new Date(brk.breakTimestampIso).getTime();
-              const barCloseMs = barMs + tfMinutes * 60000;
-              const closeAgeMin = (Date.now() - barCloseMs) / 60000;
-              if (
-                closeAgeMin < -0.05 ||
-                closeAgeMin > maxAgeMin ||
-                barCloseMs < monitorRuntime.serverBootMs - 5_000
-              ) {
-                continue;
-              }
-
-              const lastProcMs = persisted.msLastProcessedBarByKey[stateKey]
-                ? new Date(persisted.msLastProcessedBarByKey[stateKey]).getTime()
-                : 0;
-              if (barMs <= lastProcMs) continue;
-
-              persisted.msLastProcessedBarByKey[stateKey] = brk.breakTimestampIso;
-
-              const txt = getMsAlertTexts(
-                brk.eventCode,
-                sym,
-                msTf,
-                brk.level,
-                brk.breakClose
-              );
-              const dedupeKey = getCanonicalLiveSignalKey(
-                'MS',
-                msTf,
-                sym,
-                brk.breakTimestampIso,
-                txt.signal
-              );
-              const eventId = `MS-${msTf}-${sym}-${brk.breakTimestampIso}-${brk.eventCode}`;
-              const alreadyRecorded = persisted.events.some(
-                (e) => e.id === eventId
-              );
-              if (
-                persisted.msLastAlertKeyByKey[stateKey] === `${brk.breakTimestampIso}:${brk.eventCode}` ||
-                monitorRuntime.dispatchedLiveSignalKeys.has(dedupeKey) ||
-                alreadyRecorded
-              ) {
-                syncPersistence();
-                continue;
-              }
-
-              persisted.msLastAlertKeyByKey[stateKey] = `${brk.breakTimestampIso}:${brk.eventCode}`;
-              markLiveSignalDispatched(dedupeKey, false);
-              syncPersistence();
-
-              const canSendTelegram =
-                persisted.telegramSenderEnabled &&
-                Boolean(persisted.telegramBotToken && persisted.telegramChatId);
-
-              const sendTelegramMsCard = () =>
-                sendTelegramPhotoCard(
-                  persisted.telegramBotToken,
-                  persisted.telegramChatId,
-                  {
-                    symbol: sym,
-                    signal: txt.signal,
-                    stochK: null,
-                    strategy: 'MS',
-                    timeframe: msTf,
-                    msEventCode: brk.eventCode,
-                    msHeaderText: txt.headerText,
-                    msConditionText: txt.conditionText,
-                    msLevelText: txt.levelText,
-                    timestampIso: brk.breakTimestampIso,
-                    mode: 'live',
-                  },
-                  formatTelegramSignalMessage({
-                    symbol: sym,
-                    timeframe: msTf,
-                    strategy: 'MS',
-                    signal: txt.signal,
-                    aoPrev: brk.level,
-                    aoCurr: brk.breakClose,
-                    price: brk.breakClose,
-                    cisdLevel: brk.level,
-                    msEventCode: brk.eventCode,
-                    mode: 'live',
-                    timestampIso: brk.breakTimestampIso,
-                  }),
-                  { dedupeKey, dedupeWindowMs: 15 * 60 * 1000 }
-                );
-
-              let deliveredWebPushCount = 0;
-              let deliveredToNtfy = false;
-              let tgRes: { ok: boolean; error?: string } = { ok: false, error: undefined };
-
-              if (canSendTelegram && persisted.telegramMode === 'always') {
-                const [pushCount, ntfyOk, photoRes] = await Promise.all([
-                  broadcastWebPush({
-                    title: txt.title,
-                    body: txt.body,
-                    tag: `ms-${msTf}-${sym}-${brk.breakTimestampIso}-${brk.eventCode}`,
-                    url: `/?tab=ms&tf=${encodeURIComponent(msTf)}&symbol=${encodeURIComponent(sym)}`,
-                    icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
-                  }),
-                  persisted.ntfyTopic
-                    ? sendNtfyPush(persisted.ntfyTopic, txt.title, txt.body)
-                    : Promise.resolve(false),
-                  sendTelegramMsCard(),
-                ]);
-                deliveredWebPushCount = pushCount;
-                deliveredToNtfy = ntfyOk;
-                tgRes = photoRes;
-              } else {
-                const [pushCount, ntfyOk] = await Promise.all([
-                  broadcastWebPush({
-                    title: txt.title,
-                    body: txt.body,
-                    tag: `ms-${msTf}-${sym}-${brk.breakTimestampIso}-${brk.eventCode}`,
-                    url: `/?tab=ms&tf=${encodeURIComponent(msTf)}&symbol=${encodeURIComponent(sym)}`,
-                    icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
-                  }),
-                  persisted.ntfyTopic
-                    ? sendNtfyPush(persisted.ntfyTopic, txt.title, txt.body)
-                    : Promise.resolve(false),
-                ]);
-                deliveredWebPushCount = pushCount;
-                deliveredToNtfy = ntfyOk;
-                if (canSendTelegram && deliveredWebPushCount === 0) {
-                  tgRes = await sendTelegramMsCard();
-                }
-              }
-
-              persisted.events.unshift({
-                id: eventId,
-                timestamp: new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }),
-                symbol: sym,
-                timeframe: msTf,
-                strategy: 'MS',
-                signal: txt.signal,
-                aoPrev: brk.level,
-                aoCurr: brk.breakClose,
-                cisdLevel: brk.level,
-                msEventCode: brk.eventCode,
-                price: brk.breakClose,
-                deliveredToNtfy,
-                deliveredToTelegram: tgRes.ok,
-                deliveredWebPushCount,
-                ...(tgRes.error ? { telegramError: tgRes.error } : {}),
-              });
-              persisted.events = persisted.events.slice(0, 30);
-              syncPersistence();
-              scheduleGithubAutoSync('signal-event', 1000);
-            } catch {
-              // Keep checking remaining Market Structure timeframes
-            }
           }
         }
       })
@@ -5048,28 +4653,6 @@ async function startServer() {
     }
   });
 
-  app.get('/api/market/structure', async (req, res) => {
-    const rawSymbol = String(req.query.symbol || 'US100').toUpperCase();
-    const rawTf = String(req.query.tf || 'M15').toUpperCase() as StructureTimeframe;
-    const forceFresh = req.query.fresh === '1';
-    if (!(rawSymbol in YAHOO_SYMBOL_MAP)) {
-      res.status(400).json({ error: 'ไม่รองรับสินทรัพย์นี้' });
-      return;
-    }
-    if (!STRUCTURE_TIMEFRAMES.includes(rawTf)) {
-      res.status(400).json({ error: 'รองรับเฉพาะ Timeframe H4, M15 และ M5 สำหรับโครงสร้างตลาด' });
-      return;
-    }
-    try {
-      const data = await getLiveStructureFeed(rawSymbol as TradingSymbol, rawTf, forceFresh);
-      res.json(data);
-    } catch (err: any) {
-      res.status(502).json({
-        error: err?.message || `ไม่สามารถดึงโครงสร้างตลาด ${rawTf} ได้ในขณะนี้`,
-      });
-    }
-  });
-
   app.get('/api/market/cisd-status', async (req, res) => {
     const rawSymbol = String(req.query.symbol || 'US100').toUpperCase();
     if (!(rawSymbol in YAHOO_SYMBOL_MAP)) {
@@ -5242,8 +4825,6 @@ async function startServer() {
       stochM1Direction: persisted.stochM1Direction,
       stochM1LastSide: symState.stochM1LastSide,
       stochM1LastAlertBarIso: symState.stochM1LastAlertBarIso,
-      msAlertEnabled: persisted.msAlertEnabled,
-      msAlertTimeframes: persisted.msAlertTimeframes,
       t01State: getT01StateSnapshot(sym),
       t01BySymbol: getAllT01StateSnapshots(),
       symbols: persisted.symbols,
@@ -5302,19 +4883,6 @@ async function startServer() {
     persisted.m15StandaloneDefaultedV2 = true;
     if (typeof body.stochM1Enabled === 'boolean') {
       persisted.stochM1Enabled = body.stochM1Enabled;
-    }
-    if (typeof body.msAlertEnabled === 'boolean') {
-      persisted.msAlertEnabled = body.msAlertEnabled;
-    }
-    if (Array.isArray(body.msAlertTimeframes)) {
-      const validMsTfs = body.msAlertTimeframes
-        .map((t: unknown) => String(t).toUpperCase())
-        .filter((t: string): t is StructureTimeframe =>
-          STRUCTURE_TIMEFRAMES.includes(t as StructureTimeframe)
-        );
-      if (validMsTfs.length > 0) {
-        persisted.msAlertTimeframes = Array.from(new Set(validMsTfs));
-      }
     }
     if (body.stochM1Direction === 'both') {
       persisted.stochM1Direction = 'both';
@@ -5409,7 +4977,7 @@ async function startServer() {
 
     syncPersistence();
 
-    if (persisted.stochM1Enabled || persisted.msAlertEnabled) {
+    if (persisted.stochM1Enabled) {
       void runBackgroundMonitorCycle();
     }
 
@@ -5422,8 +4990,6 @@ async function startServer() {
       stochM1Direction: persisted.stochM1Direction,
       stochM1LastSide: symState.stochM1LastSide,
       stochM1LastAlertBarIso: symState.stochM1LastAlertBarIso,
-      msAlertEnabled: persisted.msAlertEnabled,
-      msAlertTimeframes: persisted.msAlertTimeframes,
       t01State: getT01StateSnapshot(sym),
       t01BySymbol: getAllT01StateSnapshots(),
       symbols: persisted.symbols,
@@ -5593,10 +5159,8 @@ async function startServer() {
     const symbol = symKey;
     const symState = getOrCreateT01State(symKey);
     const timeframe = String(body.timeframe || 'M5').toUpperCase();
-    const strategy: 'AO' | 'CISD' | 'STOCH' | 'MS' =
-      body.strategy === 'MS'
-        ? 'MS'
-        : body.strategy === 'CISD'
+    const strategy: 'AO' | 'CISD' | 'STOCH' =
+      body.strategy === 'CISD'
         ? 'CISD'
         : body.strategy === 'STOCH'
         ? 'STOCH'
@@ -5609,18 +5173,11 @@ async function startServer() {
       body.cisdLevel !== undefined && body.cisdLevel !== null ? Number(body.cisdLevel) : null;
     const stochK =
       body.stochK !== undefined && body.stochK !== null ? Number(body.stochK) : null;
-    const msEventCode: StructureEventCode | undefined =
-      body.msEventCode === 'BULLISH_CHOCH_BROKEN' ||
-      body.msEventCode === 'BEARISH_BOS_CONFIRMED' ||
-      body.msEventCode === 'BEARISH_CHOCH_BROKEN' ||
-      body.msEventCode === 'BULLISH_BOS_CONFIRMED'
-        ? body.msEventCode
-        : undefined;
     const mode = body.mode === 'live' ? 'live' : 'sim';
     const timestampIso = String(body.timestampIso || new Date().toISOString());
 
-    // H4 and M15 CISD are view-only; notifications run on M5 WPR(14) and Market Structure (MS)
-    if (strategy === 'CISD' || (timeframe === 'H4' && strategy !== 'MS')) {
+    // H4 and M15 CISD are view-only; notifications run on M5 WPR(14) only
+    if (strategy === 'CISD' || timeframe === 'H4') {
       res.json({
         ok: false,
         skipped: true,
@@ -5641,38 +5198,16 @@ async function startServer() {
         res.json({ ok: false, skipped: true, reason: 'symbol_alerts_disabled' });
         return;
       }
-      const tfMinutes = timeframe === 'H4' ? 240 : timeframe === 'M15' ? 15 : 5;
-      const maxAgeMin = timeframe === 'H4' ? 250 : timeframe === 'M15' ? 18 : 6;
       const reqBarMs = new Date(timestampIso).getTime();
-      const reqCloseMs = reqBarMs + tfMinutes * 60000;
+      const reqCloseMs = reqBarMs + 5 * 60000;
       const reqCloseAgeMin = (Date.now() - reqCloseMs) / 60000;
-      if (!Number.isFinite(reqBarMs) || reqCloseAgeMin < -0.5 || reqCloseAgeMin > maxAgeMin) {
+      if (!Number.isFinite(reqBarMs) || reqCloseAgeMin < -0.5 || reqCloseAgeMin > 6.0) {
         res.json({ ok: false, skipped: true, reason: 'stale_bar' });
         return;
       }
       if (strategy === 'AO') {
         res.json({ ok: false, skipped: true, reason: 'ao_disabled' });
         return;
-      }
-      if (strategy === 'MS') {
-        if (!persisted.msAlertEnabled || !persisted.msAlertTimeframes.includes(timeframe as StructureTimeframe)) {
-          res.json({ ok: false, skipped: true, reason: 'ms_timeframe_disabled' });
-          return;
-        }
-        const evCode: StructureEventCode =
-          msEventCode || (signal === 'SELL' ? 'BULLISH_CHOCH_BROKEN' : 'BEARISH_CHOCH_BROKEN');
-        const eventId = `MS-${timeframe}-${symbol}-${timestampIso}-${evCode}`;
-        const alreadyAlerted = persisted.events.some((e) => e.id === eventId);
-        if (
-          monitorRuntime.dispatchedLiveSignalKeys.has(canonicalLiveKey) ||
-          persisted.dispatchedKeys.includes(canonicalLiveKey) ||
-          alreadyAlerted
-        ) {
-          res.json({ ok: true, deduplicated: true, reason: 'already_dispatched' });
-          return;
-        }
-        markLiveSignalDispatched(canonicalLiveKey, false);
-        syncPersistence();
       }
       if (strategy === 'STOCH') {
         if (!persisted.stochM1Enabled || timeframe !== 'M5') {
@@ -5749,15 +5284,8 @@ async function startServer() {
     const modePrefix = mode === 'sim' ? '[จำลอง] ' : '';
     let pushTitle = '';
     let pushBody = '';
-    let msTexts: ReturnType<typeof getMsAlertTexts> | null = null;
 
-    if (strategy === 'MS') {
-      const evCode: StructureEventCode =
-        msEventCode || (signal === 'SELL' ? 'BULLISH_CHOCH_BROKEN' : 'BEARISH_CHOCH_BROKEN');
-      msTexts = getMsAlertTexts(evCode, symbol, timeframe, cisdLevel ?? aoPrev, price);
-      pushTitle = `${modePrefix}${msTexts.title}`;
-      pushBody = msTexts.body;
-    } else if (strategy === 'STOCH') {
+    if (strategy === 'STOCH') {
       const isSell = signal === 'SELL';
       const condLabel = isSell
         ? 'WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20 (SELL)'
@@ -5776,9 +5304,7 @@ async function startServer() {
     }
 
     const pushTag =
-      mode === 'live' && strategy === 'MS'
-        ? `ms-${timeframe}-${symbol}-${timestampIso}-${msEventCode || signal}`
-        : mode === 'live' && strategy === 'STOCH'
+      mode === 'live' && strategy === 'STOCH'
         ? `wpr50-${symbol}-${timestampIso}-${signal}`
         : `${mode}-${strategy.toLowerCase()}-${timeframe}-${symbol}-${Date.now()}`;
 
@@ -5791,52 +5317,13 @@ async function startServer() {
       body: pushBody,
       tag: pushTag,
       url:
-        strategy === 'MS'
-          ? `/?tab=ms&tf=${encodeURIComponent(timeframe)}&symbol=${encodeURIComponent(symbol)}`
-          : strategy === 'STOCH'
+        strategy === 'STOCH'
           ? `/?tab=m5&symbol=${encodeURIComponent(symbol)}`
           : `/?symbol=${encodeURIComponent(symbol)}`,
       icon: `/api/assets/logo/${encodeURIComponent(symbol)}.png`,
     };
 
     const sendTelegramForNotify = async () => {
-      if (strategy === 'MS' && msTexts) {
-        const evCode: StructureEventCode =
-          msEventCode || (signal === 'SELL' ? 'BULLISH_CHOCH_BROKEN' : 'BEARISH_CHOCH_BROKEN');
-        return sendTelegramPhotoCard(
-          persisted.telegramBotToken,
-          persisted.telegramChatId,
-          {
-            symbol,
-            signal,
-            stochK: null,
-            strategy: 'MS',
-            timeframe,
-            msEventCode: evCode,
-            msHeaderText: msTexts.headerText,
-            msConditionText: msTexts.conditionText,
-            msLevelText: msTexts.levelText,
-            timestampIso,
-            mode,
-          },
-          formatTelegramSignalMessage({
-            symbol,
-            timeframe,
-            strategy: 'MS',
-            signal,
-            aoPrev,
-            aoCurr,
-            price,
-            cisdLevel,
-            msEventCode: evCode,
-            mode,
-            timestampIso,
-          }),
-          mode === 'live'
-            ? { dedupeKey: canonicalLiveKey, dedupeWindowMs: 15 * 60 * 1000 }
-            : undefined
-        );
-      }
       if (strategy === 'STOCH') {
         return sendTelegramPhotoCard(
           persisted.telegramBotToken,
@@ -5908,9 +5395,7 @@ async function startServer() {
     }
 
     const canonicalEventId =
-      mode === 'live' && strategy === 'MS'
-        ? `MS-${timeframe}-${symbol}-${timestampIso}-${msEventCode || signal}`
-        : mode === 'live' && strategy === 'STOCH'
+      mode === 'live' && strategy === 'STOCH'
         ? `M5-WPR-${symbol}-${timestampIso}-${signal}`
         : `${mode}-${strategy}-${timeframe}-${symbol}-${Date.now()}`;
 
@@ -5926,7 +5411,6 @@ async function startServer() {
       cisdLevel,
       stochK,
       stochSide: strategy === 'STOCH' ? (signal === 'SELL' ? 'BELOW_50' : 'ABOVE_50') : null,
-      msEventCode,
       price,
       deliveredToNtfy,
       deliveredToTelegram: tgRes.ok,

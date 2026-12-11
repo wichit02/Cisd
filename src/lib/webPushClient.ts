@@ -162,7 +162,7 @@ export interface MobileSignalDispatchResult {
 export async function dispatchMobileSignalNotification(params: {
   symbol: string;
   timeframe: string;
-  strategy: 'AO' | 'CISD' | 'STOCH' | 'MS';
+  strategy: 'AO' | 'CISD' | 'STOCH';
   signal: 'BUY' | 'SELL';
   aoPrev: number;
   aoCurr: number;
@@ -170,8 +170,6 @@ export async function dispatchMobileSignalNotification(params: {
   cisdLevel?: number | null;
   stochK?: number | null;
   t01Round?: number | null;
-  msEventCode?: string;
-  msRuleText?: string;
   mode: 'live' | 'sim';
   timestampIso: string;
   prefix?: string;
@@ -230,23 +228,7 @@ export async function dispatchMobileSignalNotification(params: {
     let body = '';
     let url = '/';
 
-    if (params.strategy === 'MS') {
-      const ev = params.msEventCode;
-      if (ev === 'BULLISH_CHOCH_BROKEN') {
-        title = `${modePrefix}🔴 โครงสร้างขาขึ้นเสีย (CHoCH) · ${params.symbol} ${params.timeframe}`;
-        body = `${params.symbol} ${params.timeframe}: ราคาปิดต่ำกว่า Protected Low (${params.cisdLevel != null ? params.cisdLevel.toFixed(2) : '-'}) | ปิด ${params.price.toFixed(2)}`;
-      } else if (ev === 'BEARISH_BOS_CONFIRMED') {
-        title = `${modePrefix}🔴 เกิด LH + LL ยืนยันขาลง · ${params.symbol} ${params.timeframe}`;
-        body = `${params.symbol} ${params.timeframe}: ยืนยันโครงสร้างขาลงมากขึ้น ปิดต่ำกว่า Swing Low (${params.cisdLevel != null ? params.cisdLevel.toFixed(2) : '-'}) | ปิด ${params.price.toFixed(2)}`;
-      } else if (ev === 'BEARISH_CHOCH_BROKEN') {
-        title = `${modePrefix}🟢 โครงสร้างขาลงเสีย (CHoCH) · ${params.symbol} ${params.timeframe}`;
-        body = `${params.symbol} ${params.timeframe}: ราคาปิดสูงกว่า Protected High (${params.cisdLevel != null ? params.cisdLevel.toFixed(2) : '-'}) | ปิด ${params.price.toFixed(2)}`;
-      } else {
-        title = `${modePrefix}🟢 เกิด HL + HH ยืนยันขาขึ้น · ${params.symbol} ${params.timeframe}`;
-        body = `${params.symbol} ${params.timeframe}: ยืนยันโครงสร้างขาขึ้นมากขึ้น ปิดสูงกว่า Swing High (${params.cisdLevel != null ? params.cisdLevel.toFixed(2) : '-'}) | ปิด ${params.price.toFixed(2)}`;
-      }
-      url = `/?tab=ms&tf=${encodeURIComponent(params.timeframe)}&symbol=${encodeURIComponent(params.symbol)}`;
-    } else if (params.strategy === 'STOCH') {
+    if (params.strategy === 'STOCH') {
       const wprText =
         typeof params.stochK === 'number' && Number.isFinite(params.stochK)
           ? params.stochK.toFixed(2)
@@ -275,9 +257,7 @@ export async function dispatchMobileSignalNotification(params: {
     }
 
     const canonicalTag =
-      params.mode === 'live' && params.strategy === 'MS'
-        ? `ms-${params.timeframe}-${params.symbol}-${params.timestampIso}-${params.msEventCode || params.signal}`
-        : params.mode === 'live' && params.strategy === 'STOCH'
+      params.mode === 'live' && params.strategy === 'STOCH'
         ? `t01-${params.symbol}-${params.timestampIso}-${params.signal}`
         : params.mode === 'live' && params.strategy === 'CISD'
         ? `cisd-${params.timeframe}-${params.symbol}-${params.timestampIso}-${params.signal}`
