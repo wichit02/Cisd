@@ -288,6 +288,18 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
         ? params.cisdLevel.toFixed(2)
         : '-';
     valueText = `ราคาปิด: ${priceText}  |  CISD: ${cisdText}`;
+  } else if (tfLabel === 'M1') {
+    headerText = `${prefix}${
+      isSell ? 'M1 SELL · CISD M30 + WPR < 50' : 'M1 BUY · CISD M30 + WPR > 50'
+    }  ·  ${sym}`;
+    conditionText = isSell
+      ? 'เงื่อนไข (M1): CISD M30 ขาลง + เด้ง > 80 ย้อนปิด < 50'
+      : 'เงื่อนไข (M1): CISD M30 ขาขึ้น + ย่อ < 20 ย้อนปิด > 50';
+    const wprText =
+      typeof params.stochK === 'number' && Number.isFinite(params.stochK)
+        ? params.stochK.toFixed(2)
+        : '-';
+    valueText = `ค่า WPR(14): ${wprText}`;
   } else {
     headerText = `${prefix}${
       isSell ? 'M5 SELL · CISD M30 + WPR' : 'M5 BUY · CISD M30 + WPR'

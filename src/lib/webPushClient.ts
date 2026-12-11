@@ -229,17 +229,36 @@ export async function dispatchMobileSignalNotification(params: {
     let url = '/';
 
     if (params.strategy === 'STOCH') {
+      const tf = String(params.timeframe || 'M5').toUpperCase();
       const wprText =
         typeof params.stochK === 'number' && Number.isFinite(params.stochK)
           ? params.stochK.toFixed(2)
           : '-';
-      title = `${modePrefix}${params.signal === 'SELL' ? '🔴 M5 SELL · CISD M30 + WPR' : '🟢 M5 BUY · CISD M30 + WPR'} · ${params.symbol}`;
-      body = `${params.symbol} M5: ${
-        params.signal === 'BUY'
-          ? 'CISD M30 ขาขึ้น + WPR(14) ย่อต่ำกว่า 20 (-80)'
-          : 'CISD M30 ขาลง + WPR(14) เด้งสูงกว่า 80 (-20)'
-      } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
-      url = `/?tab=m5&symbol=${encodeURIComponent(params.symbol)}`;
+      if (tf === 'M1') {
+        title = `${modePrefix}${
+          params.signal === 'SELL'
+            ? '🔴 M1 SELL · CISD M30 + WPR < 50'
+            : '🟢 M1 BUY · CISD M30 + WPR > 50'
+        } · ${params.symbol}`;
+        body = `${params.symbol} M1: ${
+          params.signal === 'BUY'
+            ? 'CISD M30 ขาขึ้น + ย่อ < 20 ย้อนปิด > 50'
+            : 'CISD M30 ขาลง + เด้ง > 80 ย้อนปิด < 50'
+        } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
+        url = `/?tab=t01&symbol=${encodeURIComponent(params.symbol)}`;
+      } else {
+        title = `${modePrefix}${
+          params.signal === 'SELL'
+            ? '🔴 M5 SELL · CISD M30 + WPR'
+            : '🟢 M5 BUY · CISD M30 + WPR'
+        } · ${params.symbol}`;
+        body = `${params.symbol} M5: ${
+          params.signal === 'BUY'
+            ? 'CISD M30 ขาขึ้น + WPR(14) ย่อต่ำกว่า 20 (-80)'
+            : 'CISD M30 ขาลง + WPR(14) เด้งสูงกว่า 80 (-20)'
+        } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
+        url = `/?tab=m5&symbol=${encodeURIComponent(params.symbol)}`;
+      }
     } else if (params.strategy === 'CISD') {
       title = `${modePrefix}${params.signal === 'SELL' ? '🔴' : '🟢'} ${params.timeframe} CISD ${params.signal} · ${params.symbol}`;
       body = `${params.symbol} ${params.timeframe}: ${
@@ -258,7 +277,7 @@ export async function dispatchMobileSignalNotification(params: {
 
     const canonicalTag =
       params.mode === 'live' && params.strategy === 'STOCH'
-        ? `t01-${params.symbol}-${params.timestampIso}-${params.signal}`
+        ? `${String(params.timeframe || 'M5').toLowerCase()}-wpr-${params.symbol}-${params.timestampIso}-${params.signal}`
         : params.mode === 'live' && params.strategy === 'CISD'
         ? `cisd-${params.timeframe}-${params.symbol}-${params.timestampIso}-${params.signal}`
         : `${params.mode}-${params.strategy}-${params.timeframe}-${params.symbol}-${params.timestampIso}-${params.signal}`;
