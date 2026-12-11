@@ -1,7 +1,11 @@
 export type StochSide = 'ABOVE_50' | 'BELOW_50';
 export type StochSignalType = 'BUY' | 'SELL';
 export type StochTimeframe = 'M5' | 'M1';
-export type StochSignalMode = 'wpr_50_cross' | 'wpr_extreme_ma20' | 'wpr_m30_pullback';
+export type StochSignalMode =
+  | 'wpr_50_cross'
+  | 'wpr_extreme_ma20'
+  | 'wpr_m30_pullback'
+  | 'wpr_m1_m30_50_cross';
 export type M30CisdBias = 'BUY' | 'SELL' | null;
 
 export interface StochRawOhlcBar {
@@ -156,6 +160,71 @@ export function stepWprM30PullbackBar(
 }
 
 /**
+ * M1 WPR(14) + M30 CISD Pullback + Cross-50 State Machine:
+ * - Same direction as M30 CISD only:
+ *   1. M30 CISD === 'BUY': waits for M1 WPR(14) to close < -80 (< 20), then fires BUY ONCE when M1 closes > -50 (> 50).
+ *   2. M30 CISD === 'SELL': waits for M1 WPR(14) to close > -20 (> 80), then fires SELL ONCE when M1 closes < -50 (< 50).
+ */
+export function stepWprM1M30PullbackBar(
+  prev: WprM30PullbackAlertState,
+  bar: { stochK: number | null; m30Bias: M30CisdBias }
+): { nextState: WprM30PullbackAlertState; firedSignal: StochSignalType | null } {
+  const m30Bias = bar.m30Bias ?? null;
+  let lastM30Bias = prev.lastM30Bias;
+  let buyArmed = prev.buyArmed;
+  let sellArmed = prev.sellArmed;
+  let lastSignal = prev.lastSignal;
+  let firedSignal: StochSignalType | null = null;
+
+  if (m30Bias !== lastM30Bias) {
+    lastM30Bias = m30Bias;
+    buyArmed = false;
+    sellArmed = false;
+  }
+
+  const wpr = bar.stochK;
+  if (wpr === null || !Number.isFinite(wpr)) {
+    return {
+      nextState: { lastM30Bias, buyArmed, sellArmed, lastSignal },
+      firedSignal: null,
+    };
+  }
+
+  if (m30Bias === 'BUY') {
+    sellArmed = false;
+    if (wpr < WPR_LOWER_LEVEL) {
+      buyArmed = true;
+    } else if (buyArmed && wpr > WPR_MID_LEVEL) {
+      firedSignal = 'BUY';
+      lastSignal = 'BUY';
+      buyArmed = false;
+    }
+  } else if (m30Bias === 'SELL') {
+    buyArmed = false;
+    if (wpr > WPR_UPPER_LEVEL) {
+      sellArmed = true;
+    } else if (sellArmed && wpr < WPR_MID_LEVEL) {
+      firedSignal = 'SELL';
+      lastSignal = 'SELL';
+      sellArmed = false;
+    }
+  } else {
+    buyArmed = false;
+    sellArmed = false;
+  }
+
+  return {
+    nextState: {
+      lastM30Bias,
+      buyArmed,
+      sellArmed,
+      lastSignal,
+    },
+    firedSignal,
+  };
+}
+
+/**
  * Legacy M5 WPR(14) + SMA(20) Closed-Bar Alert State Machine (kept for unit compatibility).
  */
 export function stepWprMa20AlertBar(
@@ -245,7 +314,7 @@ export interface DetectStochOptions {
 
 /**
  * Exact MT5 Williams' Percent Range iWPR(14) with Levels -80, -50, -20 + SMA(20)
- * Supports 'wpr_m30_pullback' (M5 M30-CISD pullback alerts & arrows) and 'wpr_50_cross' (M1 view-only).
+ * Supports 'wpr_m30_pullback' (M5 M30-CISD pullback) and 'wpr_m1_m30_50_cross' (M1 M30-CISD pullback + 50 cross-back).
  */
 export function detectStochOnBars(
   rawBars: StochRawOhlcBar[],
@@ -320,11 +389,17 @@ export function detectStochOnBars(
     let stochSignal: StochSignalType | null = null;
 
     if (!isOpenFormingBar && wprVal !== null) {
-      if (signalMode === 'wpr_m30_pullback') {
-        const stepped = stepWprM30PullbackBar(pullbackState, {
-          stochK: wprVal,
-          m30Bias: barM30Bias,
-        });
+      if (signalMode === 'wpr_m30_pullback' || signalMode === 'wpr_m1_m30_50_cross') {
+        const stepped =
+          signalMode === 'wpr_m1_m30_50_cross'
+            ? stepWprM1M30PullbackBar(pullbackState, {
+                stochK: wprVal,
+                m30Bias: barM30Bias,
+              })
+            : stepWprM30PullbackBar(pullbackState, {
+                stochK: wprVal,
+                m30Bias: barM30Bias,
+              });
         pullbackState = stepped.nextState;
         if (stepped.firedSignal === 'BUY') {
           stochSwitchSide = 'ABOVE_50';
@@ -438,7 +513,9 @@ export function detectStochOnBars(
   const latestClosedBar = bars.length >= 2 ? bars[bars.length - 2] : latestBar;
 
   if (
-    (signalMode === 'wpr_m30_pullback' || signalMode === 'wpr_extreme_ma20') &&
+    (signalMode === 'wpr_m30_pullback' ||
+      signalMode === 'wpr_m1_m30_50_cross' ||
+      signalMode === 'wpr_extreme_ma20') &&
     currentSide === null &&
     latestClosedBar?.stochK !== null
   ) {
