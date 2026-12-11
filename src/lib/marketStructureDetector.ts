@@ -319,6 +319,8 @@ export function detectMarketStructure(
 
   // Tracks whether current trend just shifted via CHoCH and is waiting for subsequent LH+LL (or HL+HH) confirmation
   let pendingPostChochConfirmation = false;
+  let lastBullBosHighId: string | null = null;
+  let lastBearBosLowId: string | null = null;
 
   if (firstHigh && firstLow) {
     if (firstLow.index < firstHigh.index) {
@@ -411,9 +413,10 @@ export function detectMarketStructure(
     if (existing) {
       existing.label = label;
       existing.isProtected = isProtected;
-      return;
+      existing.price = price;
+      return existing;
     }
-    swings.push({
+    const created: StructureSwingPoint = {
       id: `sw-${index}-${label}`,
       index,
       timeLabel: rawBars[index].timeLabel,
@@ -422,7 +425,9 @@ export function detectMarketStructure(
       label,
       price,
       isProtected,
-    });
+    };
+    swings.push(created);
+    return created;
   };
 
   for (let i = startEvalBar; i <= maxClosedIdx; i++) {
@@ -522,17 +527,23 @@ export function detectMarketStructure(
       } else if (activeHigh && bar.close > activeHigh.price) {
         // 2) Valid BULLISH BOS check:
         //    Pullback low between activeHigh.index and i MUST NOT have broken Protected Low (no Failed HL),
+        //    must form a genuine pullback (confirmed Swing Low in leg OR >= 2-bar dip below activeHigh bar low),
         //    and candle MUST CLOSE above activeHigh (no Failed HH).
         const pullback = findExtremeBetween(
           rawBars,
           activeHigh.index + 1,
-          i,
+          i - 1,
           'LOW'
+        );
+        const hasConfirmedPullbackPivot = pivots.some(
+          (p) => p.type === 'LOW' && p.index > activeHigh!.index && p.index < i
         );
         const hasValidHigherLow =
           pullback.index > activeHigh.index &&
           pullback.index < i &&
-          (!protectedLow || pullback.price > protectedLow.price);
+          (!protectedLow || pullback.price > protectedLow.price) &&
+          (hasConfirmedPullbackPivot ||
+            (i - activeHigh.index >= 3 && pullback.price < rawBars[activeHigh.index].low));
 
         if (hasValidHigherLow) {
           const isPostChochConfirm = pendingPostChochConfirmation;
@@ -561,17 +572,43 @@ export function detectMarketStructure(
           // Update activeHigh to the new breakout impulse high -> HH
           activeHigh = { price: bar.high, index: i };
           latestHH = { price: bar.high, index: i };
-          pushOrUpdateSwing(i, 'HIGH', 'HH', bar.high, false);
+          const hhSwing = pushOrUpdateSwing(i, 'HIGH', 'HH', bar.high, false);
+          lastBullBosHighId = hhSwing.id;
           runningImpulseHigh = { price: bar.high, index: i };
-        } else {
-          // Extended impulse high without new confirmed pullback
-          if (bar.high > activeHigh.price) {
-            activeHigh = { price: bar.high, index: i };
-            latestHH = { price: bar.high, index: i };
+        } else if (bar.high > activeHigh.price) {
+          // Extended impulse high along the same leg -> slide HH marker to the true leg peak
+          activeHigh = { price: bar.high, index: i };
+          latestHH = { price: bar.high, index: i };
+          if (lastBullBosHighId) {
+            const idxExisting = swings.findIndex((s) => s.id === lastBullBosHighId);
+            if (idxExisting >= 0) {
+              swings[idxExisting] = {
+                ...swings[idxExisting],
+                index: i,
+                timeLabel: bar.timeLabel,
+                timestampIso: bar.timestampIso,
+                price: bar.high,
+              };
+            }
           }
         }
-      } else if (activeHigh && bar.high > activeHigh.price && bar.close <= activeHigh.price) {
-        // Wick above H without candle close above H -> Failed Higher High, keep activeHigh intact (do not advance BOS)
+      } else if (activeHigh && bar.high > activeHigh.price) {
+        if (lastBullBosHighId && bar.close > activeHigh.price * 0.9999 && protectedLow && i - activeHigh.index <= 2) {
+          // Within immediate impulse continuation before pullback
+          activeHigh = { price: bar.high, index: i };
+          latestHH = { price: bar.high, index: i };
+          const idxExisting = swings.findIndex((s) => s.id === lastBullBosHighId);
+          if (idxExisting >= 0) {
+            swings[idxExisting] = {
+              ...swings[idxExisting],
+              index: i,
+              timeLabel: bar.timeLabel,
+              timestampIso: bar.timestampIso,
+              price: bar.high,
+            };
+          }
+        }
+        // Wick above H after a pullback without candle close above H -> Failed Higher High, keep activeHigh intact
       }
     } else if (bias === 'BEARISH') {
       // 1) Check CHoCH first: closed above Protected High -> Bearish structure broken!
@@ -613,7 +650,9 @@ export function detectMarketStructure(
 
         activeHigh = { price: bar.high, index: i };
         latestHH = { price: bar.high, index: i };
-        pushOrUpdateSwing(i, 'HIGH', 'HH', bar.high, false);
+        const hhSwing = pushOrUpdateSwing(i, 'HIGH', 'HH', bar.high, false);
+        lastBullBosHighId = hhSwing.id;
+        lastBearBosLowId = null;
         protectedHigh = null;
         activeLow = null;
         runningImpulseHigh = { price: bar.high, index: i };
@@ -621,17 +660,23 @@ export function detectMarketStructure(
       } else if (activeLow && bar.close < activeLow.price) {
         // 2) Valid BEARISH BOS check:
         //    Pullback high between activeLow.index and i MUST NOT have broken Protected High (no Failed LH),
+        //    must form a genuine pullback (confirmed Swing High in leg OR >= 2-bar bounce above activeLow bar high),
         //    and candle MUST CLOSE below activeLow (no Failed LL).
         const pullback = findExtremeBetween(
           rawBars,
           activeLow.index + 1,
-          i,
+          i - 1,
           'HIGH'
+        );
+        const hasConfirmedPullbackPivot = pivots.some(
+          (p) => p.type === 'HIGH' && p.index > activeLow!.index && p.index < i
         );
         const hasValidLowerHigh =
           pullback.index > activeLow.index &&
           pullback.index < i &&
-          (!protectedHigh || pullback.price < protectedHigh.price);
+          (!protectedHigh || pullback.price < protectedHigh.price) &&
+          (hasConfirmedPullbackPivot ||
+            (i - activeLow.index >= 3 && pullback.price > rawBars[activeLow.index].high));
 
         if (hasValidLowerHigh) {
           const isPostChochConfirm = pendingPostChochConfirmation;
@@ -660,12 +705,23 @@ export function detectMarketStructure(
           // Update activeLow to the new breakdown low -> LL
           activeLow = { price: bar.low, index: i };
           latestLL = { price: bar.low, index: i };
-          pushOrUpdateSwing(i, 'LOW', 'LL', bar.low, false);
+          const llSwing = pushOrUpdateSwing(i, 'LOW', 'LL', bar.low, false);
+          lastBearBosLowId = llSwing.id;
           runningImpulseLow = { price: bar.low, index: i };
-        } else {
-          if (bar.low < activeLow.price) {
-            activeLow = { price: bar.low, index: i };
-            latestLL = { price: bar.low, index: i };
+        } else if (bar.low < activeLow.price) {
+          activeLow = { price: bar.low, index: i };
+          latestLL = { price: bar.low, index: i };
+          if (lastBearBosLowId) {
+            const idxExisting = swings.findIndex((s) => s.id === lastBearBosLowId);
+            if (idxExisting >= 0) {
+              swings[idxExisting] = {
+                ...swings[idxExisting],
+                index: i,
+                timeLabel: bar.timeLabel,
+                timestampIso: bar.timestampIso,
+                price: bar.low,
+              };
+            }
           }
         }
       }
