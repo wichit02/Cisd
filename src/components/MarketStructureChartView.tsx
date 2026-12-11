@@ -330,7 +330,9 @@ export const MarketStructureChartView: React.FC<MarketStructureChartViewProps> =
     (direction: 'BUY' | 'SELL') => {
       if (!soundEnabled) return;
       stopAudioAndTimer();
-      play10SecondSound(direction === 'BUY' ? 'buy' : 'sell', 10);
+      play10SecondSound(direction === 'BUY' ? 'buy' : 'sell', () => {
+        stopAudioAndTimer();
+      });
       setSoundSecondsLeft(10);
       const endAt = Date.now() + 10000;
       soundIntervalRef.current = window.setInterval(() => {
