@@ -159,7 +159,7 @@ function getXmServerOffsetSec(): number {
 }
 
 function formatTimeframeCountdown(timeframe: CisdTimeframe): string {
-  const tfMeta = CISD_TIMEFRAME_MAP[timeframe] || CISD_TIMEFRAME_MAP.M15;
+  const tfMeta = CISD_TIMEFRAME_MAP[timeframe] || CISD_TIMEFRAME_MAP.M30;
   const intervalSec = tfMeta.minutes * 60;
   const nowSec = Math.floor(Date.now() / 1000);
   const xmSec = nowSec + getXmServerOffsetSec();
@@ -222,7 +222,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   symbol = 'US100',
 }) => {
   const isCombinedTop = splitRole === 'combined_top';
-  const activeTimeframe: CisdTimeframe = controlledTimeframe ?? 'M15';
+  const activeTimeframe: CisdTimeframe = controlledTimeframe ?? 'M30';
   const alertsDisabled = Boolean(disableAlerts);
 
   const [feedMode, setFeedMode] = useState<'live' | 'sim'>('live');
@@ -249,11 +249,11 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const [mobileNotifyBusy, setMobileNotifyBusy] = useState(false);
   const [mobileNotifyHint, setMobileNotifyHint] = useState<string | null>(null);
   const [mobileNotifySuccess, setMobileNotifySuccess] = useState<string | null>(null);
-  const [serverM15Enabled, setServerM15Enabled] = useState<boolean>(true);
-  const [serverM15Standalone, setServerM15Standalone] = useState<boolean>(true);
-  const [t01Bias, setT01Bias] = useState<'BUY' | 'SELL' | null>(null);
-  const [t01WaitingReset, setT01WaitingReset] = useState<boolean>(false);
-  const [t01RoundCount, setT01RoundCount] = useState<number>(0);
+  const [serverM30CisdEnabled, setServerM30CisdEnabled] = useState<boolean>(true);
+  const [serverMonitoredSymbols, setServerMonitoredSymbols] = useState<TradingSymbol[]>([
+    'US100',
+    'XAUUSD',
+  ]);
   const [serverSubscribersCount, setServerSubscribersCount] = useState<number>(0);
   const [serverLastCheckedAt, setServerLastCheckedAt] = useState<string | null>(null);
   const [togglingServerMonitor, setTogglingServerMonitor] = useState<boolean>(false);
@@ -273,7 +273,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const [viewportW, setViewportW] = useState<number>(360);
   const [viewBarRange, setViewBarRange] = useState<{ start: number; end: number } | null>(null);
 
-  const serverM15StandaloneRef = useRef<boolean>(true);
+  const serverMonitoredSymbolsRef = useRef<TradingSymbol[]>(['US100', 'XAUUSD']);
   const isFetchingLiveRef = useRef<boolean>(false);
   const onSignalDetectedRef = useRef(onSignalDetected);
   onSignalDetectedRef.current = onSignalDetected;
@@ -329,7 +329,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   const spec = SYMBOL_SPECS[symbol];
 
   useEffect(() => {
-    const tfBucketSec = (CISD_TIMEFRAME_MAP[activeTimeframe]?.minutes || 15) * 60;
+    const tfBucketSec = (CISD_TIMEFRAME_MAP[activeTimeframe]?.minutes || 30) * 60;
     const id = window.setInterval(() => {
       if (feedMode === 'live') {
         const xmSec = Math.floor(Date.now() / 1000) + getXmServerOffsetSec();
@@ -420,17 +420,19 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       const r = await fetch(`/api/monitor/status?symbol=${encodeURIComponent(symbol)}`);
       if (!r.ok) return;
       const data = await r.json();
-      if (typeof data.m15Enabled === 'boolean') {
-        setServerM15Enabled(data.m15Enabled);
+      if (typeof data.m30CisdEnabled === 'boolean') {
+        setServerM30CisdEnabled(data.m30CisdEnabled);
       }
-      if (typeof data.m15StandaloneAlerts === 'boolean') {
-        setServerM15Standalone(data.m15StandaloneAlerts);
-        serverM15StandaloneRef.current = data.m15StandaloneAlerts;
-      }
-      if (data.t01State) {
-        setT01Bias(data.t01State.activeBias ?? null);
-        setT01WaitingReset(Boolean(data.t01State.waitingReset));
-        setT01RoundCount(Number(data.t01State.roundCount ?? 0));
+      if (Array.isArray(data.symbols) && data.symbols.length > 0) {
+        const validSyms = data.symbols
+          .map((s: unknown) => String(s).toUpperCase())
+          .filter((s: string): s is TradingSymbol =>
+            s === 'US100' || s === 'BTCUSD' || s === 'XAUUSD'
+          );
+        if (validSyms.length > 0) {
+          setServerMonitoredSymbols(validSyms);
+          serverMonitoredSymbolsRef.current = validSyms;
+        }
       }
       if (typeof data.subscribersCount === 'number') {
         setServerSubscribersCount(data.subscribersCount);
@@ -438,12 +440,9 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       if (typeof data.lastCheckedAt === 'string') {
         setServerLastCheckedAt(data.lastCheckedAt);
       }
-      if (
-        data.m15Direction === 'both' ||
-        data.m15Direction === 'buy_only' ||
-        data.m15Direction === 'sell_only'
-      ) {
-        setDirectionFilter(data.m15Direction);
+      const rawDir = data.m30CisdDirection ?? data.m15Direction;
+      if (rawDir === 'both' || rawDir === 'buy_only' || rawDir === 'sell_only') {
+        setDirectionFilter(rawDir);
       }
     } catch {
       // Ignore transient network errors
@@ -451,20 +450,20 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
   }, [symbol]);
 
   const handleToggleServerMonitor = async () => {
-    const nextEnabled = !serverM15Enabled;
+    const nextEnabled = !serverM30CisdEnabled;
     setTogglingServerMonitor(true);
     try {
       const res = await fetch('/api/monitor/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          m15Enabled: nextEnabled,
-          cisdTimeframes: ['M15'],
+          m30CisdEnabled: nextEnabled,
+          cisdTimeframes: ['M30'],
         }),
       });
       if (res.ok) {
         const data = await res.json();
-        setServerM15Enabled(Boolean(data.m15Enabled));
+        setServerM30CisdEnabled(Boolean(data.m30CisdEnabled));
         if (typeof data.lastCheckedAt === 'string') {
           setServerLastCheckedAt(data.lastCheckedAt);
         }
@@ -482,16 +481,16 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
     setMobileNotifyHint(null);
     setMobileNotifySuccess(null);
     try {
-      if (!serverM15Enabled) {
+      if (!serverM30CisdEnabled) {
         await fetch('/api/monitor/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            m15Enabled: true,
-            cisdTimeframes: ['M15'],
+            m30CisdEnabled: true,
+            cisdTimeframes: ['M30'],
           }),
         }).catch(() => {});
-        setServerM15Enabled(true);
+        setServerM30CisdEnabled(true);
       }
 
       const sub = await subscribeDeviceToWebPush();
@@ -507,15 +506,15 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
 
       if (!pushedViaServer) {
         await showLocalMobileNotification({
-          title: `เปิดแจ้งเตือน ${symbol} M15 สำเร็จ`,
-          body: `เซิร์ฟเวอร์เฝ้ากราฟ ${symbol} M15 อัตโนมัติพร้อมแจ้งเตือนเข้ามือถือเครื่องนี้แล้ว`,
+          title: `เปิดแจ้งเตือน ${symbol} M30 CISD สำเร็จ`,
+          body: `เซิร์ฟเวอร์เฝ้ากราฟ ${symbol} M30 อัตโนมัติพร้อมแจ้งเตือนเข้ามือถือเครื่องนี้แล้ว`,
           tag: `cisd-mobile-ready-${Date.now()}`,
-          url: `/?tf=M15&symbol=${encodeURIComponent(symbol)}`,
+          url: `/?tab=m30&tf=M30&symbol=${encodeURIComponent(symbol)}`,
         });
       }
 
       setMobileNotifySuccess(
-        `เปิดแจ้งเตือนเข้ามือถือและทดสอบส่งข้อความสำเร็จแล้ว พร้อมรับสัญญาณ ${symbol} M15 อัตโนมัติ`
+        `เปิดแจ้งเตือนเข้ามือถือและทดสอบส่งข้อความสำเร็จแล้ว พร้อมรับสัญญาณ ${symbol} M30 CISD อัตโนมัติ`
       );
       void syncServerMonitorStatus();
     } catch (err: any) {
@@ -526,10 +525,10 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       ) {
         setMobileNotifyReady(true);
         const shown = await showLocalMobileNotification({
-          title: `เปิดแจ้งเตือน ${symbol} M15 สำเร็จ`,
-          body: `เซิร์ฟเวอร์เฝ้ากราฟ ${symbol} M15 อัตโนมัติพร้อมแจ้งเตือนเข้ามือถือเครื่องนี้แล้ว`,
+          title: `เปิดแจ้งเตือน ${symbol} M30 CISD สำเร็จ`,
+          body: `เซิร์ฟเวอร์เฝ้ากราฟ ${symbol} M30 อัตโนมัติพร้อมแจ้งเตือนเข้ามือถือเครื่องนี้แล้ว`,
           tag: `cisd-mobile-ready-${Date.now()}`,
-          url: `/?tf=M15&symbol=${encodeURIComponent(symbol)}`,
+          url: `/?tab=m30&tf=M30&symbol=${encodeURIComponent(symbol)}`,
         });
         if (shown) {
           setMobileNotifySuccess('ส่งแจ้งเตือนทดสอบเข้าอุปกรณ์นี้สำเร็จแล้ว');
@@ -567,9 +566,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
       sourceTag: string,
       mode: 'live' | 'sim'
     ) => {
-      if (alertsDisabled) return;
-      // In ท่า T01 combined mode (default), live M15 CISD only sets Step 1 bias and waits for M1 Stoch (<20 / >80)
-      if (mode === 'live' && !serverM15StandaloneRef.current) return;
+      if (alertsDisabled || tf !== 'M30') return;
+      if (mode === 'live' && !serverMonitoredSymbolsRef.current.includes(sym)) return;
       const symSpec = SYMBOL_SPECS[sym];
       const timeStr = new Date(timestampIso).toLocaleString('th-TH', {
         year: 'numeric',
@@ -722,7 +720,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         }
 
         // Closed bar is ALWAYS bars[length - 2]; also inspect [length - 3] if a 2s rollover jumped quickly
-        if (!alertsDisabled) {
+        if (!alertsDisabled && targetTf === 'M30') {
           const latestClosedBar = data.bars[data.bars.length - 2];
           const priorClosedBar = data.bars[data.bars.length - 3];
           if (latestClosedBar) {
@@ -732,44 +730,46 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
             const isInitialSync = prevClosedIso === undefined;
             const isJustClosed =
               !isInitialSync && prevClosedIso !== latestClosedBar.timestampIso;
-            const tfMinutes = CISD_TIMEFRAME_MAP[targetTf]?.minutes || 15;
-            const candidates = isJustClosed
-              ? [priorClosedBar, latestClosedBar]
-              : [latestClosedBar];
+            const tfMinutes = CISD_TIMEFRAME_MAP[targetTf]?.minutes || 30;
+            if (!isInitialSync) {
+              const candidates = isJustClosed
+                ? [priorClosedBar, latestClosedBar]
+                : [latestClosedBar];
 
-            for (const closedBar of candidates) {
-              if (!closedBar || !closedBar.cisdSignal) continue;
-              const barCloseMs =
-                new Date(closedBar.timestampIso).getTime() + tfMinutes * 60000;
-              const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
-              const withinTimingWindow =
-                closeAgeMinutes >= -0.5 && closeAgeMinutes <= 2.0;
+              for (const closedBar of candidates) {
+                if (!closedBar || !closedBar.cisdSignal) continue;
+                const barCloseMs =
+                  new Date(closedBar.timestampIso).getTime() + tfMinutes * 60000;
+                const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
+                const withinTimingWindow =
+                  closeAgeMinutes >= -0.3 && closeAgeMinutes <= 3.5;
 
-              if (withinTimingWindow) {
-                const key = `${targetTf}-${targetSymbol}-${closedBar.timestampIso}-${closedBar.cisdSignal}`;
-                const shouldNotify =
-                  directionFilter === 'both' ||
-                  (directionFilter === 'buy_only' && closedBar.cisdSignal === 'BUY') ||
-                  (directionFilter === 'sell_only' && closedBar.cisdSignal === 'SELL');
+                if (withinTimingWindow) {
+                  const key = `${targetTf}-${targetSymbol}-${closedBar.timestampIso}-${closedBar.cisdSignal}`;
+                  const shouldNotify =
+                    directionFilter === 'both' ||
+                    (directionFilter === 'buy_only' && closedBar.cisdSignal === 'BUY') ||
+                    (directionFilter === 'sell_only' && closedBar.cisdSignal === 'SELL');
 
-                if (
-                  shouldNotify &&
-                  !alertedLiveBarsRef.current.has(key) &&
-                  !globalAlertedCisdLiveBars.has(key)
-                ) {
-                  alertedLiveBarsRef.current.add(key);
-                  markGlobalAlertedCisdBar(key);
-                  emitCisdAlert(
-                    targetSymbol,
-                    targetTf,
-                    closedBar.cisdSignal,
-                    closedBar.cisdLevel,
-                    closedBar.close,
-                    closedBar.timeLabel,
-                    closedBar.timestampIso,
-                    `Live ${targetTf} CISD`,
-                    'live'
-                  );
+                  if (
+                    shouldNotify &&
+                    !alertedLiveBarsRef.current.has(key) &&
+                    !globalAlertedCisdLiveBars.has(key)
+                  ) {
+                    alertedLiveBarsRef.current.add(key);
+                    markGlobalAlertedCisdBar(key);
+                    emitCisdAlert(
+                      targetSymbol,
+                      targetTf,
+                      closedBar.cisdSignal,
+                      closedBar.cisdLevel,
+                      closedBar.close,
+                      closedBar.timeLabel,
+                      closedBar.timestampIso,
+                      `Live ${targetTf} CISD`,
+                      'live'
+                    );
+                  }
                 }
               }
             }
@@ -920,6 +920,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          m30CisdDirection: nextDir,
           m15Direction: nextDir,
         }),
       });
@@ -1213,8 +1214,8 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
 
   const activeBar = visibleBars[activeBarIdx];
 
-  const m15CandleForce = useMemo(() => {
-    if (activeTimeframe !== 'M15' || visibleBars.length === 0) return null;
+  const m30CandleForce = useMemo(() => {
+    if (activeTimeframe !== 'M30' || visibleBars.length === 0) return null;
     return analyzeM15CandleForce(visibleBars, activeBarIdx);
   }, [activeTimeframe, visibleBars, activeBarIdx]);
 
@@ -1660,7 +1661,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                   {alertsDisabled
                     ? `อัปเดตกราฟ ${symbol} ${activeTimeframe} แบบ Real-Time ทุก 2 วินาที (ปิดการแจ้งเตือนเฉพาะหน้านี้)`
-                    : `สแกน ${symbol} M15 + M1 ทุก 2 วินาที · ส่งแจ้งเตือน Telegram (8217822307) & มือถือ`}
+                    : `สแกน ${symbol} M30 CISD + M5 WPR(14) ทุก 2 วินาที · ส่งแจ้งเตือน Telegram (8217822307) & มือถือ`}
                 </p>
               </div>
             </div>
@@ -1726,7 +1727,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-950/50 px-3 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0 transition-colors hover:bg-blue-100 dark:hover:bg-blue-900/60"
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              สถานะ H4/M15
+              สถานะ H4/M30
             </button>
           )}
         </div>
@@ -2117,31 +2118,31 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 )}
               </div>
 
-              {activeTimeframe === 'M15' && m15CandleForce && (
+              {activeTimeframe === 'M30' && m30CandleForce && (
                 <div className="flex flex-col items-end gap-1">
                   <div
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] sm:text-xs leading-none shadow-xs ${
-                      m15CandleForce.winner === 'BUY'
+                      m30CandleForce.winner === 'BUY'
                         ? 'border-emerald-400/40 bg-emerald-950/60 text-emerald-300'
-                        : m15CandleForce.winner === 'SELL'
+                        : m30CandleForce.winner === 'SELL'
                         ? 'border-rose-400/45 bg-rose-950/65 text-rose-300'
                         : 'border-slate-700/80 bg-slate-800/75 text-slate-300'
                     }`}
                   >
                     <span className="font-medium text-slate-200">แท่ง/แท่ง:</span>
-                    {m15CandleForce.winner === 'BUY' && (
+                    {m30CandleForce.winner === 'BUY' && (
                       <ArrowUp className="h-3 w-3 shrink-0 stroke-[2.75]" />
                     )}
-                    {m15CandleForce.winner === 'SELL' && (
+                    {m30CandleForce.winner === 'SELL' && (
                       <ArrowDown className="h-3 w-3 shrink-0 stroke-[2.75]" />
                     )}
-                    <span className="font-bold">{m15CandleForce.winnerLabel}</span>
+                    <span className="font-bold">{m30CandleForce.winnerLabel}</span>
                     <span className="font-semibold tabular-nums">
-                      {m15CandleForce.pct}%
+                      {m30CandleForce.pct}%
                     </span>
                   </div>
                   <span className="text-right text-[11px] font-medium leading-none text-slate-400">
-                    {m15CandleForce.reason}
+                    {m30CandleForce.reason}
                   </span>
                 </div>
               )}
@@ -2682,7 +2683,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
           </div>
       </div>
 
-      {/* Server Auto-Monitor M15 + One-Tap Mobile Push Card (Studio/sim mode only; hidden on live web) */}
+      {/* Server Auto-Monitor M30 CISD + One-Tap Mobile Push Card (Studio/sim mode only; hidden on live web) */}
       {!isWebMode && !isCombinedTop && (alertsDisabled ? (
         <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#0e1525] p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
@@ -2692,7 +2693,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 หน้ากราฟ {symbol} {activeTimeframe} (ดูกราฟและแนว CISD อย่างเดียว · ปิดแจ้งเตือนแล้ว)
               </p>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                ปิดการแจ้งเตือน CISD {activeTimeframe} แล้ว — ระบบส่งเสียงเตือน, Telegram และ Push Notification เฉพาะ M5 WPR(14) ตัดระดับ -50 เท่านั้น
+                ปิดการแจ้งเตือน CISD {activeTimeframe} แล้ว — ระบบแจ้งเตือนเฉพาะ M30 CISD และ M5 ย่อตัว WPR(14) เท่านั้น
               </p>
             </div>
           </div>
@@ -2702,7 +2703,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               onClick={onGoToM15}
               className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-950/50 px-4 text-xs font-semibold text-blue-700 dark:text-blue-300 transition-colors hover:bg-blue-100 dark:hover:bg-blue-900/60"
             >
-              กลับหน้า M15 + M5 WPR(14)
+              กลับหน้า M30 + M5 WPR(14)
             </button>
           )}
         </div>
@@ -2712,11 +2713,11 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
             <div className="flex items-center gap-2.5 min-w-0">
               <span
                 className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                  serverM15Enabled ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-500/50'
+                  serverM30CisdEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-500/50'
                 }`}
               />
               <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                เซิร์ฟเวอร์เฝ้ากราฟ {symbol} M15 (Step 1 ท่า T01)
+                เซิร์ฟเวอร์เฝ้ากราฟ {symbol} M30 CISD (แจ้งเตือนปิดแท่ง M30 + ส่งต่อ M5)
               </span>
             </div>
 
@@ -2724,47 +2725,27 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
               type="button"
               disabled={togglingServerMonitor}
               onClick={() => void handleToggleServerMonitor()}
-              title="แตะเพื่อสลับเปิด/พักชั่วคราว การเฝ้ากราฟ M15 บนเซิร์ฟเวอร์"
+              title="แตะเพื่อสลับเปิด/พักชั่วคราว การเฝ้ากราฟ M30 CISD บนเซิร์ฟเวอร์"
               className={`shrink-0 text-xs font-medium transition-colors disabled:opacity-50 ${
-                serverM15Enabled
+                serverM30CisdEnabled
                   ? 'text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
               {togglingServerMonitor
                 ? 'กำลังสลับ...'
-                : serverM15Enabled
+                : serverM30CisdEnabled
                 ? 'กำลังทำงาน'
                 : 'พักชั่วคราว'}
             </button>
           </div>
 
           <div className="rounded-xl bg-[#0d1629] dark:bg-[#080d1a] dark:border dark:border-slate-800 px-3.5 py-3 text-xs leading-relaxed text-slate-200">
-            {serverM15Standalone ? (
-              'เปิดแจ้งเตือน M15 CISD ทันทีเมื่อจบแท่ง + ส่งต่อให้ M1 WPR(70) ท่า T01'
-            ) : t01Bias === 'BUY' ? (
-              t01WaitingReset ? (
-                `Step 1 M15 CISD ขาขึ้น พร้อมแล้ว · แจ้งเตือน M1 < -80 รอบ ${t01RoundCount} แล้ว (รอ M1 > -20 รีเซ็ตรอบ ${
-                  t01RoundCount + 1
-                })`
-              ) : (
-                `Step 1 M15 CISD ขาขึ้น พร้อมแล้ว → กำลังรอ M1 WPR(70) ปิด < -80 ที่แท็บ M1${
-                  t01RoundCount > 0 ? ` (รอบ ${t01RoundCount + 1})` : ''
-                }`
-              )
-            ) : t01Bias === 'SELL' ? (
-              t01WaitingReset ? (
-                `Step 1 M15 CISD ขาลง พร้อมแล้ว · แจ้งเตือน M1 > -20 รอบ ${t01RoundCount} แล้ว (รอ M1 < -80 รีเซ็ตรอบ ${
-                  t01RoundCount + 1
-                })`
-              ) : (
-                `Step 1 M15 CISD ขาลง พร้อมแล้ว → กำลังรอ M1 WPR(70) ปิด > -20 ที่แท็บ M1${
-                  t01RoundCount > 0 ? ` (รอบ ${t01RoundCount + 1})` : ''
-                }`
-              )
-            ) : (
-              'โหมด ท่า T01: M15 CISD ทำหน้าที่ Step 1 (ยังไม่เตือนเดี่ยว — จะแจ้งเตือนเมื่อ M1 WPR(70) เข้าโซน -80/-20 ตามฝั่ง M15)'
-            )}
+            {displayTrend === 'BUY'
+              ? 'M30 CISD ปัจจุบัน: ขาขึ้น (BUY) · แจ้งเตือนเมื่อ M30 เปลี่ยนฝั่งและส่งต่อให้ M5 รอย่อปิด < 20 (-80) เพื่อเตือน BUY'
+              : displayTrend === 'SELL'
+              ? 'M30 CISD ปัจจุบัน: ขาลง (SELL) · แจ้งเตือนเมื่อ M30 เปลี่ยนฝั่งและส่งต่อให้ M5 รอเด้งปิด > 80 (-20) เพื่อเตือน SELL'
+              : 'เปิดแจ้งเตือน M30 CISD ทันทีเมื่อจบแท่ง และส่งต่อทิศทางให้ M5 WPR(14) ย่อตัว'}
           </div>
 
           <button
@@ -2898,7 +2879,7 @@ export const M15CisdChartView: React.FC<M15CisdChartViewProps> = ({
                 เนื่องจากเซิร์ฟเวอร์ภายนอกไม่สามารถล็อกอินเข้าบัญชี MT5 ของโบรกเกอร์ XM โดยตรงได้หากไม่มีเทอร์มินัล MT5 รันอยู่ — หากต้องการราคาและสเปรดตรงกับ{' '}
                 <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{spec.brokerLabel}</span> บน XM MT5 ของคุณ 100% สามารถดาวน์โหลด{' '}
                 <span className="font-mono font-medium text-slate-800 dark:text-slate-200">XM_MT5_LiveBridge_EA.mq5</span>{' '}
-                ไปติดบนกราฟ MT5 เพื่อส่งแท่ง M5, M15 และราคา Bid เข้าเว็บทุก 2 วินาที (หากไม่ได้ติด ระบบจะใช้ฟีด Forex MT5 CFD แบบ Real-Time ให้อัตโนมัติ)
+                ไปติดบนกราฟ MT5 เพื่อส่งแท่ง M5, M30 และราคา Bid เข้าเว็บทุก 2 วินาที (หากไม่ได้ติด ระบบจะใช้ฟีด Forex MT5 CFD แบบ Real-Time ให้อัตโนมัติ)
               </p>
             </div>
 
