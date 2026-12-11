@@ -3,6 +3,7 @@ import { MotionConfig } from 'motion/react';
 import { ArrowLeft, Download, Moon, Sun } from 'lucide-react';
 import { M15CisdChartView } from './components/M15CisdChartView';
 import { StochM1ChartView } from './components/StochM1ChartView';
+import { MarketStructureChartView } from './components/MarketStructureChartView';
 import { MultiTimeframeStatusWindow } from './components/MultiTimeframeStatusWindow';
 import { Mql5Studio } from './components/Mql5Studio';
 import { AndroidSetupGuide } from './components/AndroidSetupGuide';
@@ -36,6 +37,7 @@ import nbgLogoImg from './assets/images/nbg_brand_logo_1796057062348.jpg';
 
 type ActiveSection =
   | 't01'
+  | 'ms'
   | 'h4'
   | 'm15'
   | 'm1'
@@ -48,6 +50,7 @@ type ActiveSection =
 
 const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
   { id: 't01', label: 'กราฟ M15 + M5' },
+  { id: 'ms', label: 'โครงสร้างตลาด' },
   { id: 'h4', label: 'กราฟ H4' },
   { id: 'm15', label: 'เฉพาะ M15' },
   { id: 'm1', label: 'เฉพาะ M5' },
@@ -61,13 +64,14 @@ const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
 
 const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
   t01: 'หน้าจอรวม 2 กราฟ: ด้านบน M15 CISD (ดูแนวโน้ม ไม่แจ้งเตือน) · ด้านล่าง M5 + WPR(14)',
+  ms: 'โครงสร้างตลาด Swing High/Low, HH/HL/LH/LL, Protected Low/High, BOS และแจ้งเตือน CHoCH เมื่อโครงสร้างเสีย',
   h4: 'กราฟ US100 Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)',
   m15: 'กราฟ CISD Timeframe M15 สำหรับดูโครงสร้างและแนวรับต้าน (ปิดการแจ้งเตือนแล้ว)',
   m1: 'กราฟ US100 Timeframe M5 พร้อม Williams\' Percent Range (14) แจ้งเตือนปิดตัดระดับ -50',
   mtf: 'สรุปสถานะล่าสุดของ CISD H4 และ M15 ดูง่าย สบายตา',
   mql5: 'ปรับแต่งเงื่อนไขและดาวน์โหลดโค้ด MQL5 พร้อมใช้งานใน MetaTrader 5',
   android: 'คู่มือตั้งค่า MetaTrader 5 บน Android และดาวน์โหลดไฟล์เสียงแจ้งเตือนความยาว 10 วินาที',
-  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ M5 WPR(14) ตัดระดับ -50 อัตโนมัติ',
+  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ M5 WPR(14) ตัดระดับ -50 และ CHoCH โครงสร้างตลาด',
   sheets: 'เชื่อมต่อบัญชี Google เพื่อบันทึกประวัติสัญญาณลง Google Sheets',
   deploy: 'ซิงค์โค้ดขึ้น GitHub และดาวน์โหลดแพ็กเกจสำหรับนำไปรันเฝ้ากราฟ 24 ชั่วโมงบน Server',
 };
@@ -109,6 +113,7 @@ export default function App() {
     const view = params.get('tab')?.toLowerCase();
     const tf = params.get('tf')?.toUpperCase();
     if (view === 't01') return 't01';
+    if (view === 'ms' || view === 'structure') return 'ms';
     if (view === 'h4' || tf === 'H4') return 'h4';
     if (view === 'm15' || tf === 'M15') return 'm15';
     if (view === 'm5' || view === 'm1' || tf === 'M5' || tf === 'M1') return 'm1';
@@ -432,6 +437,7 @@ export default function App() {
           {/* Back button when opening sub-views outside the main Web Mode tabs */}
           {isWebMode &&
             activeSection !== 't01' &&
+            activeSection !== 'ms' &&
             activeSection !== 'h4' &&
             activeSection !== 'm15' &&
             activeSection !== 'm1' &&
@@ -475,6 +481,8 @@ export default function App() {
                 <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl text-balance">
                   {activeSection === 't01'
                     ? `NBG · ${selectedSymbol} (${SYMBOL_SPECS[selectedSymbol].shortLabel}) · M15 CISD + M5 WPR(14)`
+                    : activeSection === 'ms'
+                    ? `NBG · ${selectedSymbol} โครงสร้างตลาด (HH/HL · Protected Low/High · CHoCH/BOS)`
                     : activeSection === 'h4'
                     ? `NBG · ${selectedSymbol} กราฟ H4 (CISD ดูอย่างเดียว ไม่แจ้งเตือน)`
                     : activeSection === 'm1'
@@ -497,6 +505,7 @@ export default function App() {
 
             {isWebMode &&
               (activeSection === 't01' ||
+                activeSection === 'ms' ||
                 activeSection === 'h4' ||
                 activeSection === 'm15' ||
                 activeSection === 'm1' ||
@@ -506,7 +515,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('t01')}
-                      className={`col-span-2 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-2 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 't01'
                           ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -516,8 +525,19 @@ export default function App() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => setActiveSection('ms')}
+                      className={`col-span-2 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                        activeSection === 'ms'
+                          ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-teal-200 ring-1 ring-slate-200/70 dark:ring-teal-400/25 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      โครงสร้างตลาด
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActiveSection('h4')}
-                      className={`col-span-2 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-2 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 'h4'
                           ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -528,7 +548,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('m15')}
-                      className={`col-span-2 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-2 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 'm15'
                           ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -539,7 +559,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('m1')}
-                      className={`col-span-3 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-2 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 'm1'
                           ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -550,7 +570,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('mtf')}
-                      className={`col-span-3 h-9 rounded-xl px-2.5 sm:px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-2 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 'mtf'
                           ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -564,6 +584,7 @@ export default function App() {
 
             {(!isWebMode ||
               activeSection === 't01' ||
+              activeSection === 'ms' ||
               activeSection === 'h4' ||
               activeSection === 'm15' ||
               activeSection === 'm1' ||
@@ -589,6 +610,7 @@ export default function App() {
 
           {/* Asset Switcher (US100 / BTCUSD Bitcoin / XAUUSD Gold) on chart & status views */}
           {(activeSection === 't01' ||
+            activeSection === 'ms' ||
             activeSection === 'h4' ||
             activeSection === 'm15' ||
             activeSection === 'm1' ||
@@ -717,6 +739,18 @@ export default function App() {
                 splitRole="combined_bottom"
               />
             </div>
+          )}
+
+          {activeSection === 'ms' && (
+            <MarketStructureChartView
+              key={`ms-${selectedSymbol}`}
+              symbol={selectedSymbol}
+              customPrefix={mql5Config.customPrefix}
+              isWebMode={isWebMode}
+              telegramSyncedReady={telegramSyncedReady}
+              onGoToTelegram={() => setActiveSection('telegram')}
+              onSignalDetected={handleSignalDetected}
+            />
           )}
 
           {activeSection === 'h4' && (
