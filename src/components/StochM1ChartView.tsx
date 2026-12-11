@@ -1596,10 +1596,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     let formingSegment: { x1: number; y1: number; x2: number; y2: number } | null = null;
     const lastIdx = visibleBars.length - 1;
 
-    const rBezel = Math.max(3.3, Math.min(4.2, slotW * 0.62));
-    const rGlow = rBezel + 1.4;
-    const rRing = rBezel - 0.75;
-    const rCore = Math.max(1.25, rRing * 0.5);
+    const rBezel = Math.max(4.4, Math.min(5.6, slotW * 0.78));
+    const rGlow = rBezel + 1.8;
+    const rRing = rBezel - 0.85;
+    const rCore = Math.max(1.5, rRing * 0.45);
     const circlePath = (cx: number, cy: number, r: number) => {
       const rS = r.toFixed(2);
       const dS = (r * 2).toFixed(2);
@@ -2603,20 +2603,20 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   />
                 )}
 
-                {/* Closed Extreme Markers: Fired Once per Swing Until Pullback to -50 */}
+                {/* Closed Extreme Markers: High-Contrast Rose (>80) & Electric Cyan (<20) */}
                 {wprClosedAndForming.above20GlowD && (
                   <path
                     d={wprClosedAndForming.above20GlowD}
-                    fill="#34d399"
-                    opacity={0.28}
+                    fill="#f43f5e"
+                    opacity={0.34}
                     shapeRendering="geometricPrecision"
                   />
                 )}
                 {wprClosedAndForming.below80GlowD && (
                   <path
                     d={wprClosedAndForming.below80GlowD}
-                    fill="#fb923c"
-                    opacity={0.28}
+                    fill="#22d3ee"
+                    opacity={0.34}
                     shapeRendering="geometricPrecision"
                   />
                 )}
@@ -2630,14 +2630,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 {wprClosedAndForming.above20RingD && (
                   <path
                     d={wprClosedAndForming.above20RingD}
-                    fill="#34d399"
+                    fill="#f43f5e"
                     shapeRendering="geometricPrecision"
                   />
                 )}
                 {wprClosedAndForming.below80RingD && (
                   <path
                     d={wprClosedAndForming.below80RingD}
-                    fill="#fb923c"
+                    fill="#22d3ee"
                     shapeRendering="geometricPrecision"
                   />
                 )}
