@@ -353,16 +353,16 @@ export function appendNextStructureBar(
     const protHigh = afterBear.summary.protectedHigh ?? lastPrice + barStep * 3;
     const activeLow = afterBear.summary.nextBearBosLevel ?? afterBear.summary.llPrice ?? lastPrice - barStep;
     const curr = working[working.length - 1].open;
-    const maxSafeBounce = Math.max(barStep * 0.6, (protHigh - curr) * 0.48);
-    const bounceStep = Math.min(barStep * 2.2, maxSafeBounce);
-    // 3-bar LH bounce, then 2-bar break strictly below activeLow
-    const bounceDeltas = [bounceStep * 0.45, bounceStep * 0.55, -bounceStep * 0.25];
+    const maxSafeBounce = Math.max(barStep * 0.8, (protHigh - curr) * 0.45);
+    const bounceStep = Math.min(barStep * 2.4, maxSafeBounce);
+    // 4-bar LH bounce (3 up + 1 down keeping close > activeLow), then decisive close strictly below activeLow
+    const bounceDeltas = [bounceStep * 0.35, bounceStep * 0.45, bounceStep * 0.35, -bounceStep * 0.35];
     working = appendSyntheticDeltaSequence(working, bounceDeltas, symbol, timeframe);
     const currAfterBounce = working[working.length - 1].open;
-    const breakdownNeeded = Math.max(barStep * 1.6, currAfterBounce - activeLow + barStep * 0.85);
+    const breakdownNeeded = Math.max(barStep * 1.4, currAfterBounce - activeLow + barStep * 0.9);
     working = appendSyntheticDeltaSequence(
       working,
-      [-breakdownNeeded * 0.52, -breakdownNeeded * 0.58],
+      [-breakdownNeeded],
       symbol,
       timeframe
     );
@@ -402,16 +402,16 @@ export function appendNextStructureBar(
     const protLow = afterBull.summary.protectedLow ?? lastPrice - barStep * 3;
     const activeHigh = afterBull.summary.nextBullBosLevel ?? afterBull.summary.hhPrice ?? lastPrice + barStep;
     const curr = working[working.length - 1].open;
-    const maxSafeDip = Math.max(barStep * 0.6, (curr - protLow) * 0.48);
-    const dipStep = Math.min(barStep * 2.2, maxSafeDip);
-    // 3-bar HL dip, then 2-bar break strictly above activeHigh
-    const dipDeltas = [-dipStep * 0.45, -dipStep * 0.55, dipStep * 0.25];
+    const maxSafeDip = Math.max(barStep * 0.8, (curr - protLow) * 0.45);
+    const dipStep = Math.min(barStep * 2.4, maxSafeDip);
+    // 4-bar HL dip (3 down + 1 up keeping close < activeHigh), then decisive close strictly above activeHigh
+    const dipDeltas = [-dipStep * 0.35, -dipStep * 0.45, -dipStep * 0.35, dipStep * 0.35];
     working = appendSyntheticDeltaSequence(working, dipDeltas, symbol, timeframe);
     const currAfterDip = working[working.length - 1].open;
-    const breakoutNeeded = Math.max(barStep * 1.6, activeHigh - currAfterDip + barStep * 0.85);
+    const breakoutNeeded = Math.max(barStep * 1.4, activeHigh - currAfterDip + barStep * 0.9);
     working = appendSyntheticDeltaSequence(
       working,
-      [breakoutNeeded * 0.52, breakoutNeeded * 0.58],
+      [breakoutNeeded],
       symbol,
       timeframe
     );

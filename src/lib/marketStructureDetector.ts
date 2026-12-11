@@ -543,7 +543,7 @@ export function detectMarketStructure(
           pullback.index < i &&
           (!protectedLow || pullback.price > protectedLow.price) &&
           (hasConfirmedPullbackPivot ||
-            (i - activeHigh.index >= 3 && pullback.price < rawBars[activeHigh.index].low));
+            (i - activeHigh.index >= 3 && pullback.price < rawBars[activeHigh.index].close));
 
         if (hasValidHigherLow) {
           const isPostChochConfirm = pendingPostChochConfirmation;
@@ -676,7 +676,7 @@ export function detectMarketStructure(
           pullback.index < i &&
           (!protectedHigh || pullback.price < protectedHigh.price) &&
           (hasConfirmedPullbackPivot ||
-            (i - activeLow.index >= 3 && pullback.price > rawBars[activeLow.index].high));
+            (i - activeLow.index >= 3 && pullback.price > rawBars[activeLow.index].close));
 
         if (hasValidLowerHigh) {
           const isPostChochConfirm = pendingPostChochConfirmation;
