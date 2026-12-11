@@ -233,21 +233,21 @@ export async function dispatchMobileSignalNotification(params: {
         typeof params.stochK === 'number' && Number.isFinite(params.stochK)
           ? params.stochK.toFixed(2)
           : '-';
-      title = `${modePrefix}${params.signal === 'SELL' ? '🔴 M5 SELL · WPR(14) + MA(20)' : '🟢 M5 BUY · WPR(14) + MA(20)'} · ${params.symbol}`;
+      title = `${modePrefix}${params.signal === 'SELL' ? '🔴 M5 SELL · CISD M30 + WPR' : '🟢 M5 BUY · CISD M30 + WPR'} · ${params.symbol}`;
       body = `${params.symbol} M5: ${
         params.signal === 'BUY'
-          ? 'WPR < -80 ขึ้นปิด > -50 & สูงกว่า MA20 (BUY)'
-          : 'WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20 (SELL)'
+          ? 'CISD M30 ขาขึ้น + WPR(14) ย่อต่ำกว่า 20 (-80)'
+          : 'CISD M30 ขาลง + WPR(14) เด้งสูงกว่า 80 (-20)'
       } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
       url = `/?tab=m5&symbol=${encodeURIComponent(params.symbol)}`;
     } else if (params.strategy === 'CISD') {
-      title = `${modePrefix}CISD ${params.timeframe} ${params.signal}: ${params.symbol}`;
-      body = `${params.symbol} ${params.timeframe} ${
-        params.signal === 'SELL' ? 'ปิดต่ำกว่าระดับ CISD' : 'ปิดเหนือระดับ CISD'
+      title = `${modePrefix}${params.signal === 'SELL' ? '🔴' : '🟢'} ${params.timeframe} CISD ${params.signal} · ${params.symbol}`;
+      body = `${params.symbol} ${params.timeframe}: ${
+        params.signal === 'SELL' ? 'ปิดต่ำกว่าระดับ CISD (ขาลง)' : 'ปิดเหนือระดับ CISD (ขาขึ้น)'
       } | ปิด ${params.price.toFixed(2)}${
         params.cisdLevel != null ? ` (CISD ${params.cisdLevel.toFixed(2)})` : ''
       }`;
-      url = `/?tf=${params.timeframe}&symbol=${encodeURIComponent(params.symbol)}`;
+      url = `/?tab=m30&tf=${params.timeframe}&symbol=${encodeURIComponent(params.symbol)}`;
     } else {
       title = `${modePrefix}AO ${params.timeframe} ${params.signal}: ${params.symbol}`;
       body = `${params.symbol} ${params.timeframe} ${

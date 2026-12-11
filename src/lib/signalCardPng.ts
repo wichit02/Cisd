@@ -6,8 +6,13 @@ export type SignalCardSymbol = 'US100' | 'BTCUSD' | 'XAUUSD';
 
 export interface SignalCardParams {
   symbol: string;
+  strategy?: 'CISD' | 'STOCH';
+  timeframe?: string;
   signal: 'BUY' | 'SELL';
   stochK: number | null;
+  price?: number | null;
+  cisdLevel?: number | null;
+  m30CisdTrend?: 'BUY' | 'SELL' | null;
   timestampIso?: string;
   mode?: 'live' | 'sim';
   isTest?: boolean;
@@ -262,20 +267,41 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
       });
 
   const prefix = params.isTest ? '[ทดสอบ] ' : params.mode === 'sim' ? '[จำลอง] ' : '';
+  const isCisd = params.strategy === 'CISD';
+  const tfLabel = String(params.timeframe || (isCisd ? 'M30' : 'M5')).toUpperCase();
 
-  const headerText = `${prefix}${
-    isSell ? 'M5 SELL · WPR(14) + MA(20)' : 'M5 BUY · WPR(14) + MA(20)'
-  }  ·  ${sym}`;
+  let headerText = '';
+  let conditionText = '';
+  let valueText = '';
 
-  const conditionText = isSell
-    ? 'เงื่อนไข (M5): WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20'
-    : 'เงื่อนไข (M5): WPR < -80 ขึ้นปิด > -50 & สูงกว่า MA20';
+  if (isCisd) {
+    headerText = `${prefix}${tfLabel} CISD ${params.signal}  ·  ${sym}`;
+    conditionText = isSell
+      ? `เงื่อนไข (${tfLabel}): ราคาปิดต่ำกว่าระดับ CISD`
+      : `เงื่อนไข (${tfLabel}): ราคาปิดเหนือระดับ CISD`;
+    const priceText =
+      typeof params.price === 'number' && Number.isFinite(params.price)
+        ? params.price.toFixed(2)
+        : '-';
+    const cisdText =
+      typeof params.cisdLevel === 'number' && Number.isFinite(params.cisdLevel)
+        ? params.cisdLevel.toFixed(2)
+        : '-';
+    valueText = `ราคาปิด: ${priceText}  |  CISD: ${cisdText}`;
+  } else {
+    headerText = `${prefix}${
+      isSell ? 'M5 SELL · CISD M30 + WPR' : 'M5 BUY · CISD M30 + WPR'
+    }  ·  ${sym}`;
+    conditionText = isSell
+      ? 'เงื่อนไข (M5): CISD M30 ขาลง + WPR(14) > -20 (โซน 80)'
+      : 'เงื่อนไข (M5): CISD M30 ขาขึ้น + WPR(14) < -80 (โซน 20)';
+    const wprText =
+      typeof params.stochK === 'number' && Number.isFinite(params.stochK)
+        ? params.stochK.toFixed(2)
+        : '-';
+    valueText = `ค่า WPR(14): ${wprText}`;
+  }
 
-  const wprText =
-    typeof params.stochK === 'number' && Number.isFinite(params.stochK)
-      ? params.stochK.toFixed(2)
-      : '-';
-  const valueText = `ค่า WPR(14): ${wprText}`;
   const timeLineText = `เวลาปิดแท่ง : ${timeText} น.`;
 
   const width = 1000;

@@ -1,5 +1,6 @@
 import { SYMBOL_SPECS, type TradingSymbol } from './aoSimulator';
 import {
+  type M30CisdBias,
   type StochDetectionResult,
   type StochM1Bar,
   type StochRawOhlcBar,
@@ -9,8 +10,8 @@ import {
   detectStochOnBars,
 } from './stochDetector';
 
-function signalModeForTf(_timeframe: StochTimeframe): StochSignalMode {
-  return 'wpr_extreme_ma20';
+function signalModeForTf(timeframe: StochTimeframe): StochSignalMode {
+  return timeframe === 'M5' ? 'wpr_m30_pullback' : 'wpr_50_cross';
 }
 
 function roundToDigits(value: number, digits: number): number {
@@ -33,7 +34,7 @@ const STOCH_M1_CYCLE = [
 ];
 
 function getIntervalMs(timeframe: StochTimeframe = 'M5'): number {
-  return timeframe === 'M15' ? 15 * 60 * 1000 : timeframe === 'M1' ? 60 * 1000 : 5 * 60 * 1000;
+  return timeframe === 'M1' ? 60 * 1000 : 5 * 60 * 1000;
 }
 
 export function planNextStochM1CloseDelta(
@@ -42,7 +43,7 @@ export function planNextStochM1CloseDelta(
   timeframe: StochTimeframe = 'M5'
 ): number {
   const spec = SYMBOL_SPECS[symbol];
-  const tfMult = timeframe === 'M15' ? 1.1 : timeframe === 'M1' ? 0.35 : 0.65;
+  const tfMult = timeframe === 'M1' ? 0.35 : 0.65;
   const barStep = spec.stepSize * tfMult;
   const intervalMs = getIntervalMs(timeframe);
   const waveIdx =
@@ -58,10 +59,11 @@ export function planNextStochM1CloseDelta(
 export function generateInitialStochM1Series(
   symbol: TradingSymbol = 'US100',
   count = 360,
-  timeframe: StochTimeframe = 'M5'
+  timeframe: StochTimeframe = 'M5',
+  m30Bias: M30CisdBias = 'BUY'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
-  const tfMult = timeframe === 'M15' ? 1.1 : timeframe === 'M1' ? 0.35 : 0.65;
+  const tfMult = timeframe === 'M1' ? 0.35 : 0.65;
   const barStep = spec.stepSize * tfMult;
   const intervalMs = getIntervalMs(timeframe);
   const rawBars: StochRawOhlcBar[] = [];
@@ -92,9 +94,16 @@ export function generateInitialStochM1Series(
     price = close;
   }
 
+  const m30BiasByBar: M30CisdBias[] | undefined =
+    timeframe === 'M5'
+      ? rawBars.map((_, idx) => (Math.floor(idx / 36) % 2 === 0 ? 'BUY' : 'SELL'))
+      : undefined;
+
   return detectStochOnBars(rawBars, {
     excludeLastBar: true,
     signalMode: signalModeForTf(timeframe),
+    m30BiasByBar,
+    fixedM30Bias: m30Bias,
   });
 }
 
@@ -102,16 +111,22 @@ export function tickFormingStochM1Bar(
   existingBars: StochM1Bar[],
   nextPrice: number,
   symbol: TradingSymbol = 'US100',
-  timeframe: StochTimeframe = 'M5'
+  timeframe: StochTimeframe = 'M5',
+  m30Bias: M30CisdBias = 'BUY'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
   if (existingBars.length === 0) {
-    return generateInitialStochM1Series(symbol, 360, timeframe);
+    return generateInitialStochM1Series(symbol, 360, timeframe, m30Bias);
   }
 
-  const rawBars: StochRawOhlcBar[] = existingBars.map((b, idx) => {
+  const rawBars: StochRawOhlcBar[] = [];
+  const biasArray: M30CisdBias[] = [];
+
+  for (let idx = 0; idx < existingBars.length; idx++) {
+    const b = existingBars[idx];
+    biasArray.push(b.m30Bias ?? m30Bias ?? null);
     if (idx !== existingBars.length - 1) {
-      return {
+      rawBars.push({
         index: idx,
         timeLabel: b.timeLabel,
         timestampIso: b.timestampIso,
@@ -119,23 +134,26 @@ export function tickFormingStochM1Bar(
         high: b.high,
         low: b.low,
         close: b.close,
-      };
+      });
+    } else {
+      const clampedClose = roundToDigits(nextPrice, spec.digits);
+      rawBars.push({
+        index: idx,
+        timeLabel: b.timeLabel,
+        timestampIso: b.timestampIso,
+        open: b.open,
+        high: roundToDigits(Math.max(b.high, clampedClose), spec.digits),
+        low: roundToDigits(Math.min(b.low, clampedClose), spec.digits),
+        close: clampedClose,
+      });
     }
-    const clampedClose = roundToDigits(nextPrice, spec.digits);
-    return {
-      index: idx,
-      timeLabel: b.timeLabel,
-      timestampIso: b.timestampIso,
-      open: b.open,
-      high: roundToDigits(Math.max(b.high, clampedClose), spec.digits),
-      low: roundToDigits(Math.min(b.low, clampedClose), spec.digits),
-      close: clampedClose,
-    };
-  });
+  }
 
   return detectStochOnBars(rawBars, {
     excludeLastBar: true,
     signalMode: signalModeForTf(timeframe),
+    m30BiasByBar: timeframe === 'M5' ? biasArray : undefined,
+    fixedM30Bias: m30Bias,
   });
 }
 
@@ -143,17 +161,23 @@ export function finalizeStochM1BarAndOpenNext(
   existingBars: StochM1Bar[],
   finalClose: number,
   symbol: TradingSymbol = 'US100',
-  timeframe: StochTimeframe = 'M5'
+  timeframe: StochTimeframe = 'M5',
+  m30Bias: M30CisdBias = 'BUY'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
   const intervalMs = getIntervalMs(timeframe);
   if (existingBars.length === 0) {
-    return generateInitialStochM1Series(symbol, 360, timeframe);
+    return generateInitialStochM1Series(symbol, 360, timeframe, m30Bias);
   }
 
-  const rawBars: StochRawOhlcBar[] = existingBars.map((b, idx) => {
+  const rawBars: StochRawOhlcBar[] = [];
+  const biasArray: M30CisdBias[] = [];
+
+  for (let idx = 0; idx < existingBars.length; idx++) {
+    const b = existingBars[idx];
+    biasArray.push(idx === existingBars.length - 1 ? m30Bias : (b.m30Bias ?? m30Bias ?? null));
     if (idx !== existingBars.length - 1) {
-      return {
+      rawBars.push({
         index: idx,
         timeLabel: b.timeLabel,
         timestampIso: b.timestampIso,
@@ -161,19 +185,20 @@ export function finalizeStochM1BarAndOpenNext(
         high: b.high,
         low: b.low,
         close: b.close,
-      };
+      });
+    } else {
+      const closedVal = roundToDigits(finalClose, spec.digits);
+      rawBars.push({
+        index: idx,
+        timeLabel: b.timeLabel,
+        timestampIso: b.timestampIso,
+        open: b.open,
+        high: roundToDigits(Math.max(b.high, b.open, closedVal), spec.digits),
+        low: roundToDigits(Math.min(b.low, b.open, closedVal), spec.digits),
+        close: closedVal,
+      });
     }
-    const closedVal = roundToDigits(finalClose, spec.digits);
-    return {
-      index: idx,
-      timeLabel: b.timeLabel,
-      timestampIso: b.timestampIso,
-      open: b.open,
-      high: roundToDigits(Math.max(b.high, b.open, closedVal), spec.digits),
-      low: roundToDigits(Math.min(b.low, b.open, closedVal), spec.digits),
-      close: closedVal,
-    };
-  });
+  }
 
   const lastClosed = rawBars[rawBars.length - 1];
   const nextDate = new Date(new Date(lastClosed.timestampIso).getTime() + intervalMs);
@@ -186,11 +211,16 @@ export function finalizeStochM1BarAndOpenNext(
     low: lastClosed.close,
     close: lastClosed.close,
   });
+  biasArray.push(m30Bias);
 
-  const trimmed = rawBars.slice(-360).map((b, idx) => ({ ...b, index: idx }));
+  const trimStart = Math.max(0, rawBars.length - 360);
+  const trimmed = rawBars.slice(trimStart).map((b, idx) => ({ ...b, index: idx }));
+  const trimmedBias = biasArray.slice(trimStart);
   return detectStochOnBars(trimmed, {
     excludeLastBar: true,
     signalMode: signalModeForTf(timeframe),
+    m30BiasByBar: timeframe === 'M5' ? trimmedBias : undefined,
+    fixedM30Bias: m30Bias,
   });
 }
 
@@ -198,27 +228,31 @@ export function appendNextStochM1Bar(
   existingBars: StochM1Bar[],
   symbol: TradingSymbol = 'US100',
   forceTarget?: StochSide,
-  timeframe: StochTimeframe = 'M5'
+  timeframe: StochTimeframe = 'M5',
+  m30Bias: M30CisdBias = 'BUY'
 ): StochDetectionResult {
   const spec = SYMBOL_SPECS[symbol];
-  const tfMult = timeframe === 'M15' ? 1.1 : timeframe === 'M1' ? 0.35 : 0.65;
+  const tfMult = timeframe === 'M1' ? 0.35 : 0.65;
   const barStep = spec.stepSize * tfMult;
   const intervalMs = getIntervalMs(timeframe);
 
   const closedPrefix = existingBars.slice(0, -1);
-  const rawBars: StochRawOhlcBar[] = (closedPrefix.length >= 18 ? closedPrefix : existingBars).map(
-    (b) => ({
-      index: b.index,
-      timeLabel: b.timeLabel,
-      timestampIso: b.timestampIso,
-      open: b.open,
-      high: b.high,
-      low: b.low,
-      close: b.close,
-    })
-  );
+  const sourceBars = closedPrefix.length >= 18 ? closedPrefix : existingBars;
+  const rawBars: StochRawOhlcBar[] = sourceBars.map((b) => ({
+    index: b.index,
+    timeLabel: b.timeLabel,
+    timestampIso: b.timestampIso,
+    open: b.open,
+    high: b.high,
+    low: b.low,
+    close: b.close,
+  }));
+  const biasArray: M30CisdBias[] = sourceBars.map((b) => b.m30Bias ?? m30Bias ?? null);
 
-  const pushClosedBar = (open: number, close: number) => {
+  const activeSimBias: M30CisdBias =
+    forceTarget === 'ABOVE_50' ? 'BUY' : forceTarget === 'BELOW_50' ? 'SELL' : m30Bias;
+
+  const pushClosedBar = (open: number, close: number, biasOverride: M30CisdBias = activeSimBias) => {
     const last = rawBars[rawBars.length - 1];
     const nextDate = new Date(new Date(last.timestampIso).getTime() + intervalMs);
     const high = roundToDigits(Math.max(open, close) + barStep * 0.16, spec.digits);
@@ -232,62 +266,56 @@ export function appendNextStochM1Bar(
       low,
       close: roundToDigits(close, spec.digits),
     });
+    biasArray.push(biasOverride);
   };
 
   const sigMode = signalModeForTf(timeframe);
 
   if (forceTarget) {
-    if (sigMode === 'wpr_extreme_ma20') {
-      const wantSignal = forceTarget === 'BELOW_50' ? 'SELL' : 'BUY';
-      let check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
-      let state = check.wprMa20AlertState;
+    if (sigMode === 'wpr_m30_pullback') {
+      const wantSignal = forceTarget === 'ABOVE_50' ? 'BUY' : 'SELL';
+      const targetBias: M30CisdBias = wantSignal;
+      let check = detectStochOnBars(rawBars, {
+        excludeLastBar: false,
+        signalMode: sigMode,
+        m30BiasByBar: biasArray,
+      });
+      let pbState = check.wprM30PullbackAlertState;
 
-      // Clear cooldown by visiting opposite 20/80 extreme first if locked
+      // Reset across -50 if already locked in the target M30 bias
       if (
-        (wantSignal === 'SELL' && state?.sellCooldownNeedsBelow20) ||
-        (wantSignal === 'BUY' && state?.buyCooldownNeedsAbove80)
+        (wantSignal === 'BUY' && pbState?.lastM30Bias === 'BUY' && !pbState.buyArmed) ||
+        (wantSignal === 'SELL' && pbState?.lastM30Bias === 'SELL' && !pbState.sellArmed)
       ) {
-        const resetDir = wantSignal === 'SELL' ? -1 : 1;
+        const resetDir = wantSignal === 'BUY' ? 1 : -1;
         for (let step = 0; step < 22; step++) {
           const lastClose = rawBars[rawBars.length - 1].close;
-          pushClosedBar(lastClose, lastClose + resetDir * barStep * 2.4);
-          check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
-          state = check.wprMa20AlertState;
+          pushClosedBar(lastClose, lastClose + resetDir * barStep * 2.4, targetBias);
+          check = detectStochOnBars(rawBars, {
+            excludeLastBar: false,
+            signalMode: sigMode,
+            m30BiasByBar: biasArray,
+          });
+          pbState = check.wprM30PullbackAlertState;
           if (
-            (wantSignal === 'SELL' && !state?.sellCooldownNeedsBelow20) ||
-            (wantSignal === 'BUY' && !state?.buyCooldownNeedsAbove80)
+            (wantSignal === 'BUY' && pbState?.buyArmed) ||
+            (wantSignal === 'SELL' && pbState?.sellArmed)
           ) {
             break;
           }
         }
       }
 
-      // Arm at > -20 (SELL) or < -80 (BUY)
-      if (
-        (wantSignal === 'SELL' && !state?.sellArmed) ||
-        (wantSignal === 'BUY' && !state?.buyArmed)
-      ) {
-        const armDir = wantSignal === 'SELL' ? 1 : -1;
-        for (let step = 0; step < 22; step++) {
-          const lastClose = rawBars[rawBars.length - 1].close;
-          pushClosedBar(lastClose, lastClose + armDir * barStep * 2.4);
-          check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
-          state = check.wprMa20AlertState;
-          if (
-            (wantSignal === 'SELL' && state?.sellArmed) ||
-            (wantSignal === 'BUY' && state?.buyArmed)
-          ) {
-            break;
-          }
-        }
-      }
-
-      // Trigger -50 cross + MA(20) close
-      const trigDir = wantSignal === 'SELL' ? -1 : 1;
+      // Now pull back into extreme: < -80 for M30 BUY, > -20 for M30 SELL
+      const pullbackDir = wantSignal === 'BUY' ? -1 : 1;
       for (let step = 0; step < 26; step++) {
         const lastClose = rawBars[rawBars.length - 1].close;
-        pushClosedBar(lastClose, lastClose + trigDir * barStep * 2.3);
-        check = detectStochOnBars(rawBars, { excludeLastBar: false, signalMode: sigMode });
+        pushClosedBar(lastClose, lastClose + pullbackDir * barStep * 2.4, targetBias);
+        check = detectStochOnBars(rawBars, {
+          excludeLastBar: false,
+          signalMode: sigMode,
+          m30BiasByBar: biasArray,
+        });
         const lastBar = check.bars[check.bars.length - 1];
         if (lastBar?.stochSignal === wantSignal) {
           break;
@@ -331,7 +359,7 @@ export function appendNextStochM1Bar(
   } else {
     const last = rawBars[rawBars.length - 1];
     const delta = planNextStochM1CloseDelta(last.timestampIso, symbol, timeframe);
-    pushClosedBar(last.close, last.close + delta);
+    pushClosedBar(last.close, last.close + delta, m30Bias);
   }
 
   const latestClosed = rawBars[rawBars.length - 1];
@@ -345,10 +373,15 @@ export function appendNextStochM1Bar(
     low: latestClosed.close,
     close: latestClosed.close,
   });
+  biasArray.push(activeSimBias);
 
-  const trimmed = rawBars.slice(-360).map((b, idx) => ({ ...b, index: idx }));
+  const trimStart = Math.max(0, rawBars.length - 360);
+  const trimmed = rawBars.slice(trimStart).map((b, idx) => ({ ...b, index: idx }));
+  const trimmedBias = biasArray.slice(trimStart);
   return detectStochOnBars(trimmed, {
     excludeLastBar: true,
     signalMode: sigMode,
+    m30BiasByBar: timeframe === 'M5' ? trimmedBias : undefined,
+    fixedM30Bias: activeSimBias,
   });
 }
