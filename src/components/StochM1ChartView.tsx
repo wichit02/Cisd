@@ -1667,17 +1667,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     const bearWicks: string[] = [];
     const bullBodies: string[] = [];
     const bearBodies: string[] = [];
-    const bullArrows: string[] = [];
-    const bearArrows: string[] = [];
     const ma20Cmds: string[] = [];
     let prevHasMa = false;
     const span = chartMetrics.priceTop - chartMetrics.priceBottom || 1;
     const scaleY = (priceH - 24) / span;
     const cwStr = candleW.toFixed(1);
     const halfCw = candleW / 2;
-    const lastBarIdx = visibleBars.length - 1;
-    const hw = Math.max(2.3, Math.min(3.3, candleW * 0.88));
-    const sw = Math.max(0.75, Math.min(1.05, hw * 0.34));
 
     for (let idx = 0; idx < visibleBars.length; idx++) {
       const bar = visibleBars[idx];
@@ -1707,28 +1702,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       } else {
         prevHasMa = false;
       }
-
-      if (idx < lastBarIdx && bar.stochSignal) {
-        if (bar.stochSignal === 'BUY' && directionFilter !== 'below50_only') {
-          const tipY = Math.min(priceTopY + priceH - 10, yLow + 3.5);
-          bullArrows.push(
-            `M${xCenter.toFixed(1)},${tipY.toFixed(1)}L${(xCenter + hw).toFixed(1)},${(
-              tipY + 3.6
-            ).toFixed(1)}H${(xCenter + sw).toFixed(1)}V${(tipY + 7.2).toFixed(1)}H${(
-              xCenter - sw
-            ).toFixed(1)}V${(tipY + 3.6).toFixed(1)}H${(xCenter - hw).toFixed(1)}Z`
-          );
-        } else if (bar.stochSignal === 'SELL' && directionFilter !== 'above50_only') {
-          const tipY = Math.max(priceTopY + 10, yHigh - 3.5);
-          bearArrows.push(
-            `M${xCenter.toFixed(1)},${tipY.toFixed(1)}L${(xCenter + hw).toFixed(1)},${(
-              tipY - 3.6
-            ).toFixed(1)}H${(xCenter + sw).toFixed(1)}V${(tipY - 7.2).toFixed(1)}H${(
-              xCenter - sw
-            ).toFixed(1)}V${(tipY - 3.6).toFixed(1)}H${(xCenter - hw).toFixed(1)}Z`
-          );
-        }
-      }
     }
     return {
       bullWicksD: bullWicks.join(''),
@@ -1736,10 +1709,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       bullBodiesD: bullBodies.join(''),
       bearBodiesD: bearBodies.join(''),
       ma20PathD: ma20Cmds.join(''),
-      bullArrowsD: bullArrows.join(''),
-      bearArrowsD: bearArrows.join(''),
     };
-  }, [visibleBars, plotLeft, slotW, candleW, priceTopY, priceH, chartMetrics, directionFilter]);
+  }, [visibleBars, plotLeft, slotW, candleW, priceTopY, priceH, chartMetrics]);
 
   const xTicks = useMemo(() => {
     const tickStep = xZoom < 0.65 ? 32 : xZoom > 1.5 ? 12 : 20;
@@ -2523,26 +2494,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       strokeLinejoin="round"
                       strokeLinecap="round"
                       opacity={0.94}
-                      shapeRendering="geometricPrecision"
-                    />
-                  )}
-                  {candlePaths.bullArrowsD && (
-                    <path
-                      d={candlePaths.bullArrowsD}
-                      fill="#34d399"
-                      stroke="#0a101d"
-                      strokeWidth="0.8"
-                      paintOrder="stroke"
-                      shapeRendering="geometricPrecision"
-                    />
-                  )}
-                  {candlePaths.bearArrowsD && (
-                    <path
-                      d={candlePaths.bearArrowsD}
-                      fill="#fb923c"
-                      stroke="#0a101d"
-                      strokeWidth="0.8"
-                      paintOrder="stroke"
                       shapeRendering="geometricPrecision"
                     />
                   )}
