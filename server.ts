@@ -3683,11 +3683,11 @@ function formatTelegramSignalMessage(params: {
   if (params.strategy === 'STOCH') {
     const isSell = params.signal === 'SELL';
     const header = isSell
-      ? '🔴 M5 SELL · WPR(14) + MA(20)'
-      : '🟢 M5 BUY · WPR(14) + MA(20)';
+      ? '🔴 M5 SELL · CISD M30 + WPR(14)'
+      : '🟢 M5 BUY · CISD M30 + WPR(14)';
     const conditionLine = isSell
-      ? 'เงื่อนไข (M5): WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20'
-      : 'เงื่อนไข (M5): WPR < -80 ขึ้นปิด > -50 & สูงกว่า MA20';
+      ? 'เงื่อนไข (M5): CISD M30 ขาลง + WPR > -20 (โซน 80)'
+      : 'เงื่อนไข (M5): CISD M30 ขาขึ้น + WPR < -80 (โซน 20)';
     const wprText =
       typeof params.stochK === 'number' && Number.isFinite(params.stochK)
         ? params.stochK.toFixed(2)
@@ -3916,8 +3916,13 @@ async function sendTelegramPhotoCard(
   chatId: string,
   cardParams: {
     symbol: string;
+    strategy?: 'CISD' | 'STOCH';
+    timeframe?: string;
     signal: 'BUY' | 'SELL';
     stochK: number | null;
+    price?: number | null;
+    cisdLevel?: number | null;
+    m30CisdTrend?: 'BUY' | 'SELL' | null;
     timestampIso?: string;
     mode?: 'live' | 'sim';
     isTest?: boolean;
@@ -3951,7 +3956,7 @@ async function sendTelegramPhotoCard(
   let signalFingerprint: string | null = null;
   let bodyFingerprint: string | null = null;
   if (dedupeWindowMs > 0) {
-    const textHash = crypto.createHash('sha256').update(fallbackHtml).digest('hex');
+    const textHash = crypto.createHash('sha256').update(fallbackHtml || JSON.stringify(cardParams)).digest('hex');
     const rawKey = options?.dedupeKey
       ? `${chat}|${options.dedupeKey}`
       : `${chat}|${textHash}`;
@@ -3984,15 +3989,31 @@ async function sendTelegramPhotoCard(
         });
     const prefix = cardParams.isTest ? '[ทดสอบ] ' : cardParams.mode === 'sim' ? '[จำลอง] ' : '';
     const badge = cardParams.signal === 'SELL' ? '🔴' : '🟢';
-    const dirTxt =
-      cardParams.signal === 'SELL'
-        ? 'SELL (WPR < -50 & < MA20)'
-        : 'BUY (WPR > -50 & > MA20)';
-    const wprTxt =
-      typeof cardParams.stochK === 'number' && Number.isFinite(cardParams.stochK)
-        ? cardParams.stochK.toFixed(2)
-        : '-';
-    const caption = `${prefix}${badge} M5 ${dirTxt} · ${cardParams.symbol} | ค่า ${wprTxt} | ${timeText} น.`;
+    let caption = '';
+    if (cardParams.strategy === 'CISD') {
+      const tfLabel = String(cardParams.timeframe || 'M30').toUpperCase();
+      const priceTxt =
+        typeof cardParams.price === 'number' && Number.isFinite(cardParams.price)
+          ? cardParams.price.toFixed(2)
+          : '-';
+      const cisdTxt =
+        typeof cardParams.cisdLevel === 'number' && Number.isFinite(cardParams.cisdLevel)
+          ? cardParams.cisdLevel.toFixed(2)
+          : '-';
+      const condTxt =
+        cardParams.signal === 'SELL' ? 'ปิดต่ำกว่าระดับ CISD' : 'ปิดเหนือระดับ CISD';
+      caption = `${prefix}${badge} ${tfLabel} CISD ${cardParams.signal} · ${cardParams.symbol} | ${condTxt} | ปิด ${priceTxt} (CISD ${cisdTxt}) | ${timeText} น.`;
+    } else {
+      const dirTxt =
+        cardParams.signal === 'SELL'
+          ? 'SELL (CISD M30 ขาลง + WPR > -20)'
+          : 'BUY (CISD M30 ขาขึ้น + WPR < -80)';
+      const wprTxt =
+        typeof cardParams.stochK === 'number' && Number.isFinite(cardParams.stochK)
+          ? cardParams.stochK.toFixed(2)
+          : '-';
+      caption = `${prefix}${badge} M5 ${dirTxt} · ${cardParams.symbol} | ค่า ${wprTxt} | ${timeText} น.`;
+    }
     const photoBytes = new Uint8Array(pngBuffer);
 
     let lastError = 'ส่งรูปแจ้งเตือนเข้า Telegram ไม่สำเร็จ';
@@ -4102,12 +4123,12 @@ async function broadcastWebPush(payload: {
 }
 
 async function runBackgroundMonitorCycle() {
-  if (!persisted.stochM1Enabled || monitorRuntime.isRunningCycle) {
+  if ((!persisted.stochM1Enabled && !persisted.m30CisdEnabled) || monitorRuntime.isRunningCycle) {
     return;
   }
   const activeSymbols =
     persisted.symbols.length > 0 ? persisted.symbols : DEFAULT_ALERT_SYMBOLS;
-  // Wait briefly on cold boot for real-time TradingView CFD streams so Yahoo futures fallback does not seed mismatched WPR bars
+  // Wait briefly on cold boot for real-time TradingView CFD streams so Yahoo futures fallback does not seed mismatched bars
   const waitingForColdStream = activeSymbols.some(
     (s) =>
       !isXmBridgeActive(s) &&
@@ -4126,15 +4147,233 @@ async function runBackgroundMonitorCycle() {
       activeSymbols.map(async (sym) => {
         const symState = getOrCreateT01State(sym);
 
-        // 1) Williams' Percent Range WPR(14) + SMA(20) on M5
+        // 1) CISD on M30 (alert on closed M30 CISD switch)
+        if (persisted.m30CisdEnabled) {
+          try {
+            const m30Feed = await getLiveCisdFeed(sym, 'M30');
+            const m30Bars = m30Feed.bars;
+            if (m30Bars.length >= 20) {
+              if (!symState.m30SeededV10) {
+                let lastSeededIso: string | null = null;
+                for (let i = 0; i < m30Bars.length - 1; i++) {
+                  const b = m30Bars[i];
+                  const bCloseMs = new Date(b.timestampIso).getTime() + 30 * 60000;
+                  if (
+                    i === m30Bars.length - 2 &&
+                    bCloseMs >= monitorRuntime.serverBootMs - 5_000 &&
+                    Date.now() - bCloseMs <= 6 * 60_000
+                  ) {
+                    continue;
+                  }
+                  lastSeededIso = b.timestampIso;
+                }
+                if (lastSeededIso) {
+                  symState.m30LastProcessedBarIso = lastSeededIso;
+                }
+                symState.m30LastTrend = m30Feed.currentTrend;
+                symState.m30SeededV10 = true;
+                syncPersistence();
+              }
+
+              const latestBarMs = new Date(
+                m30Bars[m30Bars.length - 1].timestampIso
+              ).getTime();
+              const candidateClosedM30 = [
+                m30Bars[m30Bars.length - 3],
+                m30Bars[m30Bars.length - 2],
+              ];
+
+              for (const closedBar of candidateClosedM30) {
+                if (!closedBar) continue;
+                const barMs = new Date(closedBar.timestampIso).getTime();
+                const barCloseMs = barMs + 30 * 60000;
+                const feedRelMinutes = (latestBarMs - barMs) / 60000;
+                const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
+                if (
+                  feedRelMinutes > 65 ||
+                  closeAgeMinutes < -0.05 ||
+                  closeAgeMinutes > 6.0 ||
+                  barCloseMs < monitorRuntime.serverBootMs - 5_000
+                ) {
+                  continue;
+                }
+
+                const lastProcMs = symState.m30LastProcessedBarIso
+                  ? new Date(symState.m30LastProcessedBarIso).getTime()
+                  : 0;
+                if (barMs <= lastProcMs) continue;
+
+                symState.m30LastProcessedBarIso = closedBar.timestampIso;
+                if (!closedBar.cisdSignal) {
+                  syncPersistence();
+                  continue;
+                }
+
+                const signal: 'BUY' | 'SELL' = closedBar.cisdSignal;
+                symState.m30LastTrend = signal;
+
+                const dedupeKey = getCanonicalLiveSignalKey(
+                  'CISD',
+                  'M30',
+                  sym,
+                  closedBar.timestampIso,
+                  signal
+                );
+                const eventId = `M30-CISD-${sym}-${closedBar.timestampIso}-${signal}`;
+                const alreadyRecorded = persisted.events.some(
+                  (e) =>
+                    e.symbol === sym &&
+                    e.strategy === 'CISD' &&
+                    e.timeframe === 'M30' &&
+                    e.signal === signal &&
+                    e.id &&
+                    e.id.includes(closedBar.timestampIso)
+                );
+                if (
+                  closedBar.timestampIso === symState.m30LastAlertBarIso ||
+                  monitorRuntime.dispatchedLiveSignalKeys.has(dedupeKey) ||
+                  persisted.dispatchedKeys.includes(dedupeKey) ||
+                  alreadyRecorded
+                ) {
+                  syncPersistence();
+                  continue;
+                }
+
+                symState.m30LastAlertBarIso = closedBar.timestampIso;
+                markLiveSignalDispatched(dedupeKey, false);
+                syncPersistence();
+
+                const dirMatch =
+                  persisted.m15Direction === 'both' ||
+                  (persisted.m15Direction === 'buy_only' && signal === 'BUY') ||
+                  (persisted.m15Direction === 'sell_only' && signal === 'SELL');
+                if (!dirMatch) {
+                  continue;
+                }
+
+                const title =
+                  signal === 'SELL'
+                    ? `🔴 M30 CISD SELL · ${sym}`
+                    : `🟢 M30 CISD BUY · ${sym}`;
+                const cisdTxt =
+                  closedBar.cisdLevel !== null && Number.isFinite(closedBar.cisdLevel)
+                    ? closedBar.cisdLevel.toFixed(2)
+                    : '-';
+                const body = `${sym} M30: ${
+                  signal === 'SELL' ? 'ปิดต่ำกว่าระดับ CISD (ขาลง)' : 'ปิดเหนือระดับ CISD (ขาขึ้น)'
+                } | ปิด ${closedBar.close.toFixed(2)} (CISD ${cisdTxt})`;
+
+                const canSendTelegram =
+                  persisted.telegramSenderEnabled &&
+                  Boolean(persisted.telegramBotToken && persisted.telegramChatId);
+
+                const sendTelegramCisdCard = () =>
+                  sendTelegramPhotoCard(
+                    persisted.telegramBotToken,
+                    persisted.telegramChatId,
+                    {
+                      symbol: sym,
+                      strategy: 'CISD',
+                      timeframe: 'M30',
+                      signal,
+                      stochK: null,
+                      price: closedBar.close,
+                      cisdLevel: closedBar.cisdLevel,
+                      timestampIso: closedBar.timestampIso,
+                      mode: 'live',
+                    },
+                    formatTelegramSignalMessage({
+                      symbol: sym,
+                      timeframe: 'M30',
+                      strategy: 'CISD',
+                      signal,
+                      aoPrev: 0,
+                      aoCurr: 0,
+                      price: closedBar.close,
+                      cisdLevel: closedBar.cisdLevel,
+                      mode: 'live',
+                      timestampIso: closedBar.timestampIso,
+                    }),
+                    { dedupeKey, dedupeWindowMs: 30 * 60 * 1000 }
+                  );
+
+                let deliveredWebPushCount = 0;
+                let deliveredToNtfy = false;
+                let tgRes: { ok: boolean; error?: string } = { ok: false, error: undefined };
+
+                if (canSendTelegram && persisted.telegramMode === 'always') {
+                  const [pushCount, ntfyOk, photoRes] = await Promise.all([
+                    broadcastWebPush({
+                      title,
+                      body,
+                      tag: `cisd-m30-${sym}-${closedBar.timestampIso}-${signal}`,
+                      url: `/?tab=m30&tf=M30&symbol=${encodeURIComponent(sym)}`,
+                      icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
+                    }),
+                    persisted.ntfyTopic
+                      ? sendNtfyPush(persisted.ntfyTopic, title, body)
+                      : Promise.resolve(false),
+                    sendTelegramCisdCard(),
+                  ]);
+                  deliveredWebPushCount = pushCount;
+                  deliveredToNtfy = ntfyOk;
+                  tgRes = photoRes;
+                } else {
+                  const [pushCount, ntfyOk] = await Promise.all([
+                    broadcastWebPush({
+                      title,
+                      body,
+                      tag: `cisd-m30-${sym}-${closedBar.timestampIso}-${signal}`,
+                      url: `/?tab=m30&tf=M30&symbol=${encodeURIComponent(sym)}`,
+                      icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
+                    }),
+                    persisted.ntfyTopic
+                      ? sendNtfyPush(persisted.ntfyTopic, title, body)
+                      : Promise.resolve(false),
+                  ]);
+                  deliveredWebPushCount = pushCount;
+                  deliveredToNtfy = ntfyOk;
+                  if (canSendTelegram && deliveredWebPushCount === 0) {
+                    tgRes = await sendTelegramCisdCard();
+                  }
+                }
+
+                persisted.events.unshift({
+                  id: eventId,
+                  timestamp: new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }),
+                  symbol: sym,
+                  timeframe: 'M30',
+                  strategy: 'CISD',
+                  signal,
+                  aoPrev: 0,
+                  aoCurr: 0,
+                  cisdLevel: closedBar.cisdLevel,
+                  price: closedBar.close,
+                  deliveredToNtfy,
+                  deliveredToTelegram: tgRes.ok,
+                  deliveredWebPushCount,
+                  ...(tgRes.error ? { telegramError: tgRes.error } : {}),
+                });
+                persisted.events = persisted.events.slice(0, 30);
+                syncPersistence();
+                scheduleGithubAutoSync('signal-event', 1000);
+              }
+            }
+          } catch {
+            // Keep polling M30 CISD on next cycle
+          }
+        }
+
+        // 2) M5 Pullback aligned with M30 CISD (BUY: M30 BUY + WPR < -80 | SELL: M30 SELL + WPR > -20)
         if (persisted.stochM1Enabled) {
           try {
-            const stochFeed = await getLiveStochM1Feed(sym);
+            const stochFeed = await getLiveStochM1Feed(sym, false, 'M5');
             const stochBars = stochFeed.bars;
             if (stochBars.length >= 20) {
-              const SEED_VERSION = 'M5_WPR14_MA20_V10';
+              const SEED_VERSION = 'M5_WPR14_M30_PULLBACK_V10';
               if (symState.t01SeededHistoryForBiasIso !== SEED_VERSION) {
-                let replayState: WprMa20AlertState = createInitialWprMa20AlertState();
+                let replayState: WprM30PullbackAlertState =
+                  createInitialWprM30PullbackAlertState(null);
                 let lastSeededIso: string | null = null;
                 for (let i = 0; i < stochBars.length - 1; i++) {
                   const b = stochBars[i];
@@ -4148,17 +4387,15 @@ async function runBackgroundMonitorCycle() {
                     continue;
                   }
                   lastSeededIso = b.timestampIso;
-                  const stepped = stepWprMa20AlertBar(replayState, {
+                  const stepped = stepWprM30PullbackBar(replayState, {
                     stochK: b.stochK,
-                    close: b.close,
-                    ma20: b.ma20,
+                    m30Bias: b.m30Bias ?? stochFeed.m30CisdTrend ?? null,
                   });
                   replayState = stepped.nextState;
                 }
-                symState.wprSellArmed = replayState.sellArmed;
-                symState.wprSellCooldownNeedsBelow20 = replayState.sellCooldownNeedsBelow20;
-                symState.wprBuyArmed = replayState.buyArmed;
-                symState.wprBuyCooldownNeedsAbove80 = replayState.buyCooldownNeedsAbove80;
+                symState.wprM30LastBias = replayState.lastM30Bias;
+                symState.wprM30BuyArmed = replayState.buyArmed;
+                symState.wprM30SellArmed = replayState.sellArmed;
                 symState.stochM1LastSide =
                   replayState.lastSignal === 'SELL'
                     ? 'BELOW_50'
@@ -4202,11 +4439,12 @@ async function runBackgroundMonitorCycle() {
 
                 symState.t01LastProcessedM1BarIso = closedBar.timestampIso;
 
-                const currentAlertState: WprMa20AlertState = {
-                  sellArmed: symState.wprSellArmed,
-                  sellCooldownNeedsBelow20: symState.wprSellCooldownNeedsBelow20,
-                  buyArmed: symState.wprBuyArmed,
-                  buyCooldownNeedsAbove80: symState.wprBuyCooldownNeedsAbove80,
+                const barM30Bias: M30CisdBias =
+                  closedBar.m30Bias ?? stochFeed.m30CisdTrend ?? null;
+                const currentPullbackState: WprM30PullbackAlertState = {
+                  lastM30Bias: symState.wprM30LastBias,
+                  buyArmed: symState.wprM30BuyArmed,
+                  sellArmed: symState.wprM30SellArmed,
                   lastSignal:
                     symState.stochM1LastSide === 'BELOW_50'
                       ? 'SELL'
@@ -4214,16 +4452,14 @@ async function runBackgroundMonitorCycle() {
                       ? 'BUY'
                       : null,
                 };
-                const { nextState, firedSignal } = stepWprMa20AlertBar(currentAlertState, {
+                const { nextState, firedSignal } = stepWprM30PullbackBar(currentPullbackState, {
                   stochK: closedBar.stochK,
-                  close: closedBar.close,
-                  ma20: closedBar.ma20,
+                  m30Bias: barM30Bias,
                 });
 
-                symState.wprSellArmed = nextState.sellArmed;
-                symState.wprSellCooldownNeedsBelow20 = nextState.sellCooldownNeedsBelow20;
-                symState.wprBuyArmed = nextState.buyArmed;
-                symState.wprBuyCooldownNeedsAbove80 = nextState.buyCooldownNeedsAbove80;
+                symState.wprM30LastBias = nextState.lastM30Bias;
+                symState.wprM30BuyArmed = nextState.buyArmed;
+                symState.wprM30SellArmed = nextState.sellArmed;
 
                 if (!firedSignal) {
                   syncPersistence();
@@ -4252,6 +4488,7 @@ async function runBackgroundMonitorCycle() {
                 if (
                   closedBar.timestampIso === symState.stochM1LastAlertBarIso ||
                   monitorRuntime.dispatchedLiveSignalKeys.has(dedupeKey) ||
+                  persisted.dispatchedKeys.includes(dedupeKey) ||
                   alreadyRecorded
                 ) {
                   syncPersistence();
@@ -4273,12 +4510,12 @@ async function runBackgroundMonitorCycle() {
 
                 const title =
                   signal === 'SELL'
-                    ? `🔴 M5 SELL · WPR(14) + MA(20) · ${sym}`
-                    : `🟢 M5 BUY · WPR(14) + MA(20) · ${sym}`;
+                    ? `🔴 M5 SELL · CISD M30 + WPR · ${sym}`
+                    : `🟢 M5 BUY · CISD M30 + WPR · ${sym}`;
                 const body = `${sym} M5: ${
                   signal === 'SELL'
-                    ? 'WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20 (SELL)'
-                    : 'WPR < -80 ขึ้นปิด > -50 & สูงกว่า MA20 (BUY)'
+                    ? 'CISD M30 ขาลง + WPR(14) เด้งสูงกว่า 80 (-20)'
+                    : 'CISD M30 ขาขึ้น + WPR(14) ย่อต่ำกว่า 20 (-80)'
                 } (${closedBar.stochK.toFixed(2)}) | ปิด ${closedBar.close.toFixed(2)}`;
 
                 const canSendTelegram =
@@ -4291,8 +4528,11 @@ async function runBackgroundMonitorCycle() {
                     persisted.telegramChatId,
                     {
                       symbol: sym,
+                      strategy: 'STOCH',
+                      timeframe: 'M5',
                       signal,
                       stochK: closedBar.stochK,
+                      m30CisdTrend: barM30Bias,
                       timestampIso: closedBar.timestampIso,
                       mode: 'live',
                     },
@@ -4407,10 +4647,10 @@ function generateXmLiveBridgeEaCode(ingestUrl: string): string {
 // 2. ติ๊ก "Allow WebRequest for listed URL:" แล้วเพิ่ม URL นี้:
 //    ${ingestUrl}
 // 3. นำไฟล์นี้ไปวางใน MQL5\\Experts แล้วลากใส่กราฟ US100Cash#, BTCUSD# หรือ XAUUSD# (TF ใดก็ได้)
-// 4. ระบบจะส่งแท่งเทียน M1, M5, M15 และราคา Bid/Ask จาก XM เข้าเว็บทุกๆ 2 วินาที
+// 4. ระบบจะส่งแท่งเทียน M1, M5, M30 และราคา Bid/Ask จาก XM เข้าเว็บทุกๆ 2 วินาที
 //+------------------------------------------------------------------+
-#property copyright "WPR(14) M5"
-#property version   "1.20"
+#property copyright "CISD M30 + WPR M5"
+#property version   "1.30"
 #property strict
 
 input string InpIngestUrl     = "${ingestUrl}";
@@ -4476,17 +4716,17 @@ void PushMarketSnapshot()
    string broker = AccountInfoString(ACCOUNT_COMPANY);
    string m1Json  = BuildRatesJson(PERIOD_M1,  serverOffsetSec, InpBarsToSend);
    string m5Json  = BuildRatesJson(PERIOD_M5,  serverOffsetSec, InpBarsToSend);
-   string m15Json = BuildRatesJson(PERIOD_M15, serverOffsetSec, InpBarsToSend);
+   string m30Json = BuildRatesJson(PERIOD_M30, serverOffsetSec, InpBarsToSend);
 
    string payload = StringFormat(
-      "{\\"broker\\":\\"%s\\",\\"symbol\\":\\"%s\\",\\"bid\\":%.*f,\\"ask\\":%.*f,\\"barsM1\\":%s,\\"barsM5\\":%s,\\"barsM15\\":%s}",
+      "{\\"broker\\":\\"%s\\",\\"symbol\\":\\"%s\\",\\"bid\\":%.*f,\\"ask\\":%.*f,\\"barsM1\\":%s,\\"barsM5\\":%s,\\"barsM30\\":%s}",
       broker,
       _Symbol,
       digits, bid,
       digits, ask,
       m1Json,
       m5Json,
-      m15Json
+      m30Json
    );
 
    char data[];
@@ -4602,9 +4842,14 @@ async function startServer() {
       body.barsM15 ?? (String(body.timeframe || '').toUpperCase() === 'M15' ? body.bars : undefined),
       serverOffsetSec
     );
+    const parsedM30 = parseBridgeBarsInput(
+      body.barsM30 ?? (String(body.timeframe || '').toUpperCase() === 'M30' ? body.bars : undefined),
+      serverOffsetSec
+    );
 
     if (
       (!Number.isFinite(bid) || bid <= 0) &&
+      parsedM30.length === 0 &&
       parsedM15.length === 0 &&
       parsedM5.length === 0 &&
       parsedM1.length === 0
@@ -4630,12 +4875,13 @@ async function startServer() {
     if (parsedM1.length >= 20) xmBridge.barsByTf.M1 = parsedM1.slice(-300);
     if (parsedM5.length >= 14) xmBridge.barsByTf.M5 = parsedM5.slice(-300);
     if (parsedM15.length >= 15) xmBridge.barsByTf.M15 = parsedM15.slice(-240);
+    if (parsedM30.length >= 15) xmBridge.barsByTf.M30 = parsedM30.slice(-240);
 
     cisdFeedCache.clear();
     stochFeedCache.clear();
     tickCache.delete(targetSym);
 
-    if (persisted.stochM1Enabled) {
+    if (persisted.stochM1Enabled || persisted.m30CisdEnabled) {
       void runBackgroundMonitorCycle();
     }
 
@@ -4648,20 +4894,22 @@ async function startServer() {
       m1Bars: xmBridge.barsByTf.M1.length,
       m5Bars: xmBridge.barsByTf.M5.length,
       m15Bars: xmBridge.barsByTf.M15.length,
+      m30Bars: xmBridge.barsByTf.M30.length,
     });
   });
 
   app.get('/api/health', async (_req, res) => {
     if (
-      persisted.stochM1Enabled &&
+      (persisted.stochM1Enabled || persisted.m30CisdEnabled) &&
       Date.now() - monitorRuntime.lastCheckedMs > 20000
     ) {
       void runBackgroundMonitorCycle();
     }
     res.json({
       ok: true,
-      monitorEnabled: persisted.stochM1Enabled,
+      monitorEnabled: persisted.stochM1Enabled || persisted.m30CisdEnabled,
       stochM1Enabled: persisted.stochM1Enabled,
+      m30CisdEnabled: persisted.m30CisdEnabled,
       m15Enabled: persisted.m15Enabled,
       symbols: persisted.symbols,
       subscribersCount: persisted.subscriptions.length,
@@ -4724,18 +4972,18 @@ async function startServer() {
     }
   });
 
-  app.get('/api/market/m15', async (req, res) => {
+  app.get('/api/market/m30', async (req, res) => {
     const rawSymbol = String(req.query.symbol || 'US100').toUpperCase();
     if (!(rawSymbol in YAHOO_SYMBOL_MAP)) {
       res.status(400).json({ error: 'ไม่รองรับสินทรัพย์นี้' });
       return;
     }
     try {
-      const data = await getLiveCisdFeed(rawSymbol as TradingSymbol, 'M15');
+      const data = await getLiveCisdFeed(rawSymbol as TradingSymbol, 'M30');
       res.json(data);
     } catch (err: any) {
       res.status(502).json({
-        error: err?.message || 'ไม่สามารถดึงข้อมูลกราฟ M15 ได้ในขณะนี้',
+        error: err?.message || 'ไม่สามารถดึงข้อมูลกราฟ M30 ได้ในขณะนี้',
       });
     }
   });
@@ -4748,8 +4996,8 @@ async function startServer() {
       res.status(400).json({ error: 'ไม่รองรับสินทรัพย์นี้' });
       return;
     }
-    if (rawTf !== 'M15' && rawTf !== 'M5' && rawTf !== 'M1') {
-      res.status(400).json({ error: 'รองรับเฉพาะ Timeframe M15, M5 และ M1' });
+    if (rawTf !== 'M5' && rawTf !== 'M1') {
+      res.status(400).json({ error: 'รองรับเฉพาะ Timeframe M5 และ M1' });
       return;
     }
     try {
@@ -4768,14 +5016,14 @@ async function startServer() {
 
   app.get('/api/market/cisd', async (req, res) => {
     const rawSymbol = String(req.query.symbol || 'US100').toUpperCase();
-    const rawTf = String(req.query.tf || 'M15').toUpperCase() as CisdTimeframe;
+    const rawTf = String(req.query.tf || 'M30').toUpperCase() as CisdTimeframe;
     const forceFresh = req.query.fresh === '1';
     if (!(rawSymbol in YAHOO_SYMBOL_MAP)) {
       res.status(400).json({ error: 'ไม่รองรับสินทรัพย์นี้' });
       return;
     }
     if (!CISD_CHART_TIMEFRAMES.includes(rawTf)) {
-      res.status(400).json({ error: 'รองรับเฉพาะ Timeframe H4 และ M15 สำหรับระบบ CISD' });
+      res.status(400).json({ error: 'รองรับเฉพาะ Timeframe H4 และ M30 สำหรับระบบ CISD' });
       return;
     }
     try {
@@ -4924,7 +5172,7 @@ async function startServer() {
     let okCount = 0;
     const payload = JSON.stringify({
       title: 'เชื่อมต่อแจ้งเตือนเข้ามือถือสำเร็จ',
-      body: 'เซิร์ฟเวอร์เชื่อมต่อมือถือเครื่องนี้แล้ว พร้อมรับสัญญาณ M5 WPR(14) + MA(20) ทั้งโหมดจริงและจำลอง',
+      body: 'เซิร์ฟเวอร์เชื่อมต่อมือถือเครื่องนี้แล้ว พร้อมรับสัญญาณ CISD M30 และ M5 ย่อตัว WPR(14)',
       tag: `mobile-test-${Date.now()}`,
       url: '/?tab=m5',
     });
@@ -4956,6 +5204,8 @@ async function startServer() {
       enabled: persisted.enabled,
       m15Enabled: persisted.m15Enabled,
       m15StandaloneAlerts: persisted.m15StandaloneAlerts,
+      m30CisdEnabled: persisted.m30CisdEnabled,
+      m30CisdDirection: persisted.m15Direction,
       stochM1Enabled: persisted.stochM1Enabled,
       stochM1Direction: persisted.stochM1Direction,
       stochM1LastSide: symState.stochM1LastSide,
@@ -5016,6 +5266,10 @@ async function startServer() {
     persisted.m15Enabled = false;
     persisted.m15StandaloneAlerts = false;
     persisted.m15StandaloneDefaultedV2 = true;
+    persisted.m30CisdPullbackMigratedV10 = true;
+    if (typeof body.m30CisdEnabled === 'boolean') {
+      persisted.m30CisdEnabled = body.m30CisdEnabled;
+    }
     if (typeof body.stochM1Enabled === 'boolean') {
       persisted.stochM1Enabled = body.stochM1Enabled;
     }
@@ -5039,6 +5293,9 @@ async function startServer() {
         st.wprSellCooldownNeedsBelow20 = false;
         st.wprBuyArmed = false;
         st.wprBuyCooldownNeedsAbove80 = false;
+        st.wprM30BuyArmed = false;
+        st.wprM30SellArmed = false;
+        st.wprM30LastBias = null;
         st.t01WaitingReset = false;
         st.t01LastAlertBarIso = null;
         st.t01SeededHistoryForBiasIso = null;
@@ -5054,7 +5311,9 @@ async function startServer() {
         .filter((t: string): t is CisdTimeframe =>
           CISD_TIMEFRAME_ORDER.includes(t as CisdTimeframe)
         );
-      persisted.cisdTimeframes = validCisd;
+      if (validCisd.length > 0) {
+        persisted.cisdTimeframes = validCisd;
+      }
     }
     if (Array.isArray(body.symbols)) {
       const valid: TradingSymbol[] = (body.symbols as unknown[])
@@ -5102,17 +5361,18 @@ async function startServer() {
     ) {
       persisted.direction = body.direction;
     }
+    const incomingCisdDir = body.m30CisdDirection ?? body.m15Direction;
     if (
-      body.m15Direction === 'both' ||
-      body.m15Direction === 'buy_only' ||
-      body.m15Direction === 'sell_only'
+      incomingCisdDir === 'both' ||
+      incomingCisdDir === 'buy_only' ||
+      incomingCisdDir === 'sell_only'
     ) {
-      persisted.m15Direction = body.m15Direction;
+      persisted.m15Direction = incomingCisdDir;
     }
 
     syncPersistence();
 
-    if (persisted.stochM1Enabled) {
+    if (persisted.stochM1Enabled || persisted.m30CisdEnabled) {
       void runBackgroundMonitorCycle();
     }
 
@@ -5121,6 +5381,8 @@ async function startServer() {
       enabled: persisted.enabled,
       m15Enabled: persisted.m15Enabled,
       m15StandaloneAlerts: persisted.m15StandaloneAlerts,
+      m30CisdEnabled: persisted.m30CisdEnabled,
+      m30CisdDirection: persisted.m15Direction,
       stochM1Enabled: persisted.stochM1Enabled,
       stochM1Direction: persisted.stochM1Direction,
       stochM1LastSide: symState.stochM1LastSide,
@@ -5257,8 +5519,11 @@ async function startServer() {
       chatId,
       {
         symbol: sampleSym,
-        signal: 'SELL',
-        stochK: -52.57,
+        strategy: 'STOCH',
+        timeframe: 'M5',
+        signal: 'BUY',
+        stochK: -84.25,
+        m30CisdTrend: 'BUY',
         timestampIso: sampleIso,
         mode: 'live',
         isTest: true,
@@ -5267,10 +5532,10 @@ async function startServer() {
         symbol: sampleSym,
         timeframe: 'M5',
         strategy: 'STOCH',
-        signal: 'SELL',
+        signal: 'BUY',
         aoPrev: 0,
         aoCurr: 0,
-        stochK: -52.57,
+        stochK: -84.25,
         mode: 'live',
         timestampIso: sampleIso,
       })
@@ -5311,12 +5576,12 @@ async function startServer() {
     const mode = body.mode === 'live' ? 'live' : 'sim';
     const timestampIso = String(body.timestampIso || new Date().toISOString());
 
-    // H4 and M15 CISD are view-only; notifications run on M5 WPR(14) only
-    if (strategy === 'CISD' || timeframe === 'H4') {
+    // H4 CISD and legacy AO/M15 are view-only; notifications run on M30 CISD and M5 Pullback
+    if (timeframe === 'H4' || (strategy === 'CISD' && timeframe !== 'M30')) {
       res.json({
         ok: false,
         skipped: true,
-        reason: strategy === 'CISD' ? 'cisd_alerts_disabled' : 'h4_view_only',
+        reason: timeframe === 'H4' ? 'h4_view_only' : 'cisd_timeframe_view_only',
       });
       return;
     }
@@ -5334,7 +5599,8 @@ async function startServer() {
         return;
       }
       const reqBarMs = new Date(timestampIso).getTime();
-      const reqCloseMs = reqBarMs + 5 * 60000;
+      const barMinutes = strategy === 'CISD' ? 30 : 5;
+      const reqCloseMs = reqBarMs + barMinutes * 60000;
       const reqCloseAgeMin = (Date.now() - reqCloseMs) / 60000;
       if (!Number.isFinite(reqBarMs) || reqCloseAgeMin < -0.5 || reqCloseAgeMin > 6.0) {
         res.json({ ok: false, skipped: true, reason: 'stale_bar' });
@@ -5343,6 +5609,58 @@ async function startServer() {
       if (strategy === 'AO') {
         res.json({ ok: false, skipped: true, reason: 'ao_disabled' });
         return;
+      }
+      if (strategy === 'CISD') {
+        if (!persisted.m30CisdEnabled) {
+          res.json({ ok: false, skipped: true, reason: 'm30_cisd_disabled' });
+          return;
+        }
+        const alreadyAlertedCisd = persisted.events.some(
+          (e) =>
+            e.symbol === symbol &&
+            e.strategy === 'CISD' &&
+            e.timeframe === 'M30' &&
+            e.signal === signal &&
+            e.id &&
+            e.id.includes(timestampIso)
+        );
+        if (
+          symState.m30LastAlertBarIso === timestampIso ||
+          monitorRuntime.dispatchedLiveSignalKeys.has(canonicalLiveKey) ||
+          persisted.dispatchedKeys.includes(canonicalLiveKey) ||
+          alreadyAlertedCisd
+        ) {
+          const existingCisdEv = persisted.events.find(
+            (e) =>
+              e.symbol === symbol &&
+              e.strategy === 'CISD' &&
+              e.timeframe === 'M30' &&
+              e.signal === signal &&
+              e.id.includes(timestampIso)
+          );
+          res.json({
+            ok: true,
+            deduplicated: true,
+            reason: 'already_dispatched',
+            deliveredWebPushCount:
+              existingCisdEv?.deliveredWebPushCount ?? persisted.subscriptions.length,
+            deliveredToNtfy: existingCisdEv?.deliveredToNtfy ?? false,
+            deliveredToTelegram: existingCisdEv?.deliveredToTelegram ?? false,
+            telegramError: existingCisdEv?.telegramError,
+            telegramMissingToken: !persisted.telegramBotToken,
+          });
+          return;
+        }
+        symState.m30LastAlertBarIso = timestampIso;
+        symState.m30LastTrend = signal;
+        const prevM30ProcMs = symState.m30LastProcessedBarIso
+          ? new Date(symState.m30LastProcessedBarIso).getTime()
+          : 0;
+        if (reqBarMs > prevM30ProcMs) {
+          symState.m30LastProcessedBarIso = timestampIso;
+        }
+        markLiveSignalDispatched(canonicalLiveKey, false);
+        syncPersistence();
       }
       if (strategy === 'STOCH') {
         if (!persisted.stochM1Enabled || timeframe !== 'M5') {
@@ -5358,12 +5676,11 @@ async function startServer() {
             e.id &&
             e.id.includes(timestampIso)
         );
-        const lockedByCooldown =
-          signal === 'SELL'
-            ? symState.wprSellCooldownNeedsBelow20
-            : symState.wprBuyCooldownNeedsAbove80;
+        const lockedSameSwing =
+          symState.wprM30LastBias === signal &&
+          (signal === 'BUY' ? !symState.wprM30BuyArmed : !symState.wprM30SellArmed);
         if (
-          lockedByCooldown ||
+          lockedSameSwing ||
           symState.stochM1LastAlertBarIso === timestampIso ||
           monitorRuntime.dispatchedLiveSignalKeys.has(canonicalLiveKey) ||
           persisted.dispatchedKeys.includes(canonicalLiveKey) ||
@@ -5374,16 +5691,14 @@ async function startServer() {
               e.symbol === symbol &&
               e.strategy === 'STOCH' &&
               e.signal === signal &&
-              (e.id.includes(timestampIso) || lockedByCooldown)
+              (e.id.includes(timestampIso) || lockedSameSwing)
           );
           res.json({
             ok: true,
             deduplicated: true,
             reason:
-              lockedByCooldown && symState.stochM1LastAlertBarIso !== timestampIso
-                ? signal === 'SELL'
-                  ? 'waiting_below_20_reset'
-                  : 'waiting_above_80_reset'
+              lockedSameSwing && symState.stochM1LastAlertBarIso !== timestampIso
+                ? 'waiting_mid50_reset'
                 : 'already_dispatched',
             deliveredWebPushCount:
               existingStochEv?.deliveredWebPushCount ?? persisted.subscriptions.length,
@@ -5397,18 +5712,18 @@ async function startServer() {
         symState.t01LastAlertBarIso = timestampIso;
         symState.stochM1LastSide = targetSide;
         symState.stochM1LastAlertBarIso = timestampIso;
-        if (signal === 'SELL') {
-          symState.wprSellArmed = false;
-          symState.wprSellCooldownNeedsBelow20 = true;
+        symState.wprM30LastBias = signal;
+        if (signal === 'BUY') {
+          symState.wprM30BuyArmed = false;
+          symState.wprM30SellArmed = false;
         } else {
-          symState.wprBuyArmed = false;
-          symState.wprBuyCooldownNeedsAbove80 = true;
+          symState.wprM30SellArmed = false;
+          symState.wprM30BuyArmed = false;
         }
-        const barMs = new Date(timestampIso).getTime();
         const prevProcMs = symState.t01LastProcessedM1BarIso
           ? new Date(symState.t01LastProcessedM1BarIso).getTime()
           : 0;
-        if (Number.isFinite(barMs) && barMs > prevProcMs) {
+        if (Number.isFinite(reqBarMs) && reqBarMs > prevProcMs) {
           symState.t01LastProcessedM1BarIso = timestampIso;
         }
         markLiveSignalDispatched(canonicalLiveKey, false);
@@ -5423,12 +5738,20 @@ async function startServer() {
     if (strategy === 'STOCH') {
       const isSell = signal === 'SELL';
       const condLabel = isSell
-        ? 'WPR > -20 ลงปิด < -50 & ต่ำกว่า MA20 (SELL)'
-        : 'WPR < -80 ขึ้นปิด > -50 & สูงกว่า MA20 (BUY)';
+        ? 'CISD M30 ขาลง + WPR(14) เด้งสูงกว่า 80 (-20)'
+        : 'CISD M30 ขาขึ้น + WPR(14) ย่อต่ำกว่า 20 (-80)';
       const wprTxt = stochK !== null && Number.isFinite(stochK) ? stochK.toFixed(2) : '-';
       const priceTxt = Number.isFinite(price) && price > 0 ? price.toFixed(2) : '-';
-      pushTitle = `${modePrefix}${isSell ? '🔴 M5 SELL · WPR(14) + MA(20)' : '🟢 M5 BUY · WPR(14) + MA(20)'} · ${symbol}`;
+      pushTitle = `${modePrefix}${isSell ? '🔴 M5 SELL · CISD M30 + WPR' : '🟢 M5 BUY · CISD M30 + WPR'} · ${symbol}`;
       pushBody = `${symbol} M5: ${condLabel} (${wprTxt}) | ปิด ${priceTxt}`;
+    } else if (strategy === 'CISD') {
+      const isSell = signal === 'SELL';
+      const cisdTxt = cisdLevel !== null && Number.isFinite(cisdLevel) ? cisdLevel.toFixed(2) : '-';
+      const priceTxt = Number.isFinite(price) && price > 0 ? price.toFixed(2) : '-';
+      pushTitle = `${modePrefix}${isSell ? '🔴' : '🟢'} ${timeframe} CISD ${signal} · ${symbol}`;
+      pushBody = `${symbol} ${timeframe}: ${
+        isSell ? 'ปิดต่ำกว่าระดับ CISD (ขาลง)' : 'ปิดเหนือระดับ CISD (ขาขึ้น)'
+      } | ปิด ${priceTxt} (CISD ${cisdTxt})`;
     } else {
       const condLabel = signal === 'BUY' ? 'AO ตัด 0 ขึ้น' : 'AO ตัด 0 ลง';
       const priceTxt = Number.isFinite(price) && price > 0 ? ` | ราคา ${price.toFixed(2)}` : '';
@@ -5441,6 +5764,8 @@ async function startServer() {
     const pushTag =
       mode === 'live' && strategy === 'STOCH'
         ? `wpr50-${symbol}-${timestampIso}-${signal}`
+        : mode === 'live' && strategy === 'CISD'
+        ? `cisd-${timeframe.toLowerCase()}-${symbol}-${timestampIso}-${signal}`
         : `${mode}-${strategy.toLowerCase()}-${timeframe}-${symbol}-${Date.now()}`;
 
     const hasTelegram = Boolean(persisted.telegramBotToken && persisted.telegramChatId);
@@ -5454,25 +5779,46 @@ async function startServer() {
       url:
         strategy === 'STOCH'
           ? `/?tab=m5&symbol=${encodeURIComponent(symbol)}`
+          : strategy === 'CISD'
+          ? `/?tab=m30&tf=${encodeURIComponent(timeframe)}&symbol=${encodeURIComponent(symbol)}`
           : `/?symbol=${encodeURIComponent(symbol)}`,
       icon: `/api/assets/logo/${encodeURIComponent(symbol)}.png`,
     };
 
     const sendTelegramForNotify = async () => {
-      if (strategy === 'STOCH') {
+      if (strategy === 'STOCH' || strategy === 'CISD') {
         return sendTelegramPhotoCard(
           persisted.telegramBotToken,
           persisted.telegramChatId,
           {
             symbol,
+            strategy,
+            timeframe,
             signal,
             stochK,
+            price,
+            cisdLevel,
             timestampIso,
             mode,
           },
-          '',
+          formatTelegramSignalMessage({
+            symbol,
+            timeframe,
+            strategy,
+            signal,
+            aoPrev,
+            aoCurr,
+            price,
+            cisdLevel,
+            stochK,
+            mode,
+            timestampIso,
+          }),
           mode === 'live'
-            ? { dedupeKey: canonicalLiveKey, dedupeWindowMs: 15 * 60 * 1000 }
+            ? {
+                dedupeKey: canonicalLiveKey,
+                dedupeWindowMs: (strategy === 'CISD' ? 30 : 15) * 60 * 1000,
+              }
             : undefined
         );
       }
@@ -5532,6 +5878,8 @@ async function startServer() {
     const canonicalEventId =
       mode === 'live' && strategy === 'STOCH'
         ? `M5-WPR-${symbol}-${timestampIso}-${signal}`
+        : mode === 'live' && strategy === 'CISD'
+        ? `M30-CISD-${symbol}-${timestampIso}-${signal}`
         : `${mode}-${strategy}-${timeframe}-${symbol}-${Date.now()}`;
 
     persisted.events.unshift({
