@@ -36,7 +36,13 @@ export interface SwingTrendOptions {
   excludeLastBar?: boolean;
 }
 
-interface ActiveSwingTrack {
+interface PivotPoint {
+  index: number;
+  confirmedIndex: number;
+  level: number;
+}
+
+interface ActiveProtectedTrack {
   id: string;
   kind: SwingLevelKind;
   level: number;
@@ -45,10 +51,15 @@ interface ActiveSwingTrack {
 }
 
 /**
- * Detects Swing Low & Swing High horizontal structure segments using wick pivots
- * and strictly requires a candle body close beyond the wick (`close < swingLow.level`
- * or `close > swingHigh.level`) to break a level and flip trend.
- * Wick pokes without a close past the level never break the structure.
+ * Market-Structure Winning-Swing Detector ("โลชนะ High / High ชนะ Low"):
+ * - Never draws unproven Swing High or Swing Low lines.
+ * - Draws a green Protected Low line ONLY after a closed candle closes strictly
+ *   above a confirmed Swing High (`close > swingHigh.level`).
+ * - Draws an orange Protected High line ONLY after a closed candle closes strictly
+ *   below a confirmed Swing Low (`close < swingLow.level`).
+ * - While staying on the same trend side (`BUY` or `SELL`), only the winning side's
+ *   line is extended/updated when a new pullback wins the next target swing; no line
+ *   is drawn on the opposite side until it wins by candle close.
  */
 export function detectSwingTrendStructure(
   bars: ReadonlyArray<SwingOhlcBar>,
@@ -69,13 +80,6 @@ export function detectSwingTrendStructure(
       lastBreakDirection: null,
     };
   }
-
-  const segments: SwingLevelSegment[] = [];
-  let activeLow: ActiveSwingTrack | null = null;
-  let activeHigh: ActiveSwingTrack | null = null;
-  let currentTrend: SwingTrendDirection = null;
-  let lastBreakBarIndex: number | null = null;
-  let lastBreakDirection: SwingTrendDirection = null;
 
   const isSwingLowPivot = (p: number): boolean => {
     const val = bars[p].low;
@@ -99,114 +103,235 @@ export function detectSwingTrendStructure(
     return true;
   };
 
+  const findLowestWickIndex = (fromIdx: number, toIdx: number): number | null => {
+    const start = Math.max(0, fromIdx);
+    const end = Math.min(closedEnd, toIdx);
+    if (start > end) return null;
+    let bestIdx = start;
+    let bestVal = bars[start].low;
+    for (let k = start + 1; k <= end; k++) {
+      if (bars[k].low < bestVal) {
+        bestVal = bars[k].low;
+        bestIdx = k;
+      }
+    }
+    return bestIdx;
+  };
+
+  const findHighestWickIndex = (fromIdx: number, toIdx: number): number | null => {
+    const start = Math.max(0, fromIdx);
+    const end = Math.min(closedEnd, toIdx);
+    if (start > end) return null;
+    let bestIdx = start;
+    let bestVal = bars[start].high;
+    for (let k = start + 1; k <= end; k++) {
+      if (bars[k].high > bestVal) {
+        bestVal = bars[k].high;
+        bestIdx = k;
+      }
+    }
+    return bestIdx;
+  };
+
+  const segments: SwingLevelSegment[] = [];
+  let currentTrend: SwingTrendDirection = null;
+  let protectedLow: ActiveProtectedTrack | null = null;
+  let protectedHigh: ActiveProtectedTrack | null = null;
+
+  // Unproven target pivots waiting to be won by a candle body close
+  let targetHigh: PivotPoint | null = null;
+  let targetLow: PivotPoint | null = null;
+
+  let lastBreakBarIndex: number | null = null;
+  let lastBreakDirection: SwingTrendDirection = null;
+
   for (let i = 0; i <= closedEnd; i++) {
     const bar = bars[i];
 
-    // Step 1: Strictly check candle close (body) against active Swing Low / Swing High wicks
-    const brokeLowByClose =
-      activeLow !== null && i > activeLow.originIndex && bar.close < activeLow.level;
-    const brokeHighByClose =
-      activeHigh !== null && i > activeHigh.originIndex && bar.close > activeHigh.level;
+    if (currentTrend === null) {
+      // Initial discovery: wait until a closed candle wins either targetHigh or targetLow
+      const wonHigh = targetHigh !== null && i > targetHigh.index && bar.close > targetHigh.level;
+      const wonLow = targetLow !== null && i > targetLow.index && bar.close < targetLow.level;
 
-    if (brokeLowByClose && activeLow) {
-      segments.push({
-        id: activeLow.id,
-        kind: 'swing_low',
-        level: activeLow.level,
-        originIndex: activeLow.originIndex,
-        confirmedIndex: activeLow.confirmedIndex,
-        endIndex: i,
-        isActive: false,
-        brokenByClose: true,
-      });
-      activeLow = null;
-    }
-
-    if (brokeHighByClose && activeHigh) {
-      segments.push({
-        id: activeHigh.id,
-        kind: 'swing_high',
-        level: activeHigh.level,
-        originIndex: activeHigh.originIndex,
-        confirmedIndex: activeHigh.confirmedIndex,
-        endIndex: i,
-        isActive: false,
-        brokenByClose: true,
-      });
-      activeHigh = null;
-    }
-
-    if (brokeLowByClose && brokeHighByClose) {
-      const dir: SwingTrendDirection = bar.close >= bar.open ? 'BUY' : 'SELL';
-      currentTrend = dir;
-      lastBreakBarIndex = i;
-      lastBreakDirection = dir;
-    } else if (brokeHighByClose) {
-      currentTrend = 'BUY';
-      lastBreakBarIndex = i;
-      lastBreakDirection = 'BUY';
-    } else if (brokeLowByClose) {
-      currentTrend = 'SELL';
-      lastBreakBarIndex = i;
-      lastBreakDirection = 'SELL';
-    }
-
-    // Step 2: Confirm newly completed pivot at p = i - rightBars (causal, zero repaint)
-    const p = i - rightBars;
-    if (p >= leftBars) {
-      if (isSwingLowPivot(p)) {
-        const pivotLow = bars[p].low;
-        const shouldAdoptLow =
-          activeLow === null || pivotLow >= activeLow.level || currentTrend === 'SELL';
-
-        if (shouldAdoptLow) {
-          if (activeLow !== null) {
-            segments.push({
-              id: activeLow.id,
-              kind: 'swing_low',
-              level: activeLow.level,
-              originIndex: activeLow.originIndex,
-              confirmedIndex: activeLow.confirmedIndex,
-              endIndex: Math.max(activeLow.originIndex + 1, p),
-              isActive: false,
-              brokenByClose: false,
-            });
-          }
-          activeLow = {
-            id: `swing-low-${p}-${bars[p].timestampIso ?? p}`,
+      if (wonHigh && (!wonLow || bar.close >= bar.open) && targetHigh) {
+        const winLowIdx = findLowestWickIndex(targetHigh.index, i - 1);
+        if (winLowIdx !== null) {
+          currentTrend = 'BUY';
+          lastBreakBarIndex = i;
+          lastBreakDirection = 'BUY';
+          protectedLow = {
+            id: `swing-low-${winLowIdx}-${bars[winLowIdx].timestampIso ?? winLowIdx}`,
             kind: 'swing_low',
-            level: pivotLow,
-            originIndex: p,
+            level: bars[winLowIdx].low,
+            originIndex: winLowIdx,
+            confirmedIndex: i,
+          };
+          targetHigh = null;
+          targetLow = null;
+        }
+      } else if (wonLow && targetLow) {
+        const winHighIdx = findHighestWickIndex(targetLow.index, i - 1);
+        if (winHighIdx !== null) {
+          currentTrend = 'SELL';
+          lastBreakBarIndex = i;
+          lastBreakDirection = 'SELL';
+          protectedHigh = {
+            id: `swing-high-${winHighIdx}-${bars[winHighIdx].timestampIso ?? winHighIdx}`,
+            kind: 'swing_high',
+            level: bars[winHighIdx].high,
+            originIndex: winHighIdx,
+            confirmedIndex: i,
+          };
+          targetHigh = null;
+          targetLow = null;
+        }
+      }
+    } else if (currentTrend === 'BUY' && protectedLow) {
+      // Check CHoCH first: candle closes strictly below active Protected Low -> flip SELL
+      if (i > protectedLow.originIndex && bar.close < protectedLow.level) {
+        segments.push({
+          id: protectedLow.id,
+          kind: 'swing_low',
+          level: protectedLow.level,
+          originIndex: protectedLow.originIndex,
+          confirmedIndex: protectedLow.confirmedIndex,
+          endIndex: i,
+          isActive: false,
+          brokenByClose: true,
+        });
+
+        const winHighIdx = findHighestWickIndex(protectedLow.originIndex, i - 1);
+        protectedLow = null;
+        targetHigh = null;
+        targetLow = null;
+        currentTrend = 'SELL';
+        lastBreakBarIndex = i;
+        lastBreakDirection = 'SELL';
+
+        if (winHighIdx !== null) {
+          protectedHigh = {
+            id: `swing-high-${winHighIdx}-${bars[winHighIdx].timestampIso ?? winHighIdx}`,
+            kind: 'swing_high',
+            level: bars[winHighIdx].high,
+            originIndex: winHighIdx,
             confirmedIndex: i,
           };
         }
-      }
+      } else if (targetHigh !== null && i > targetHigh.index && bar.close > targetHigh.level) {
+        // Continuation BOS: Low won targetHigh!
+        const pullbackIdx = findLowestWickIndex(targetHigh.index + 1, i - 1);
+        const hasRealPullback =
+          pullbackIdx !== null &&
+          pullbackIdx > protectedLow.originIndex &&
+          (bars[pullbackIdx].low < bars[targetHigh.index].low ||
+            (pullbackIdx >= 1 && bars[pullbackIdx].low < bars[pullbackIdx - 1].low));
 
-      if (isSwingHighPivot(p)) {
-        const pivotHigh = bars[p].high;
-        const shouldAdoptHigh =
-          activeHigh === null || pivotHigh <= activeHigh.level || currentTrend === 'BUY';
-
-        if (shouldAdoptHigh) {
-          if (activeHigh !== null) {
-            segments.push({
-              id: activeHigh.id,
-              kind: 'swing_high',
-              level: activeHigh.level,
-              originIndex: activeHigh.originIndex,
-              confirmedIndex: activeHigh.confirmedIndex,
-              endIndex: Math.max(activeHigh.originIndex + 1, p),
-              isActive: false,
-              brokenByClose: false,
-            });
-          }
-          activeHigh = {
-            id: `swing-high-${p}-${bars[p].timestampIso ?? p}`,
-            kind: 'swing_high',
-            level: pivotHigh,
-            originIndex: p,
+        if (hasRealPullback && pullbackIdx !== null) {
+          segments.push({
+            id: protectedLow.id,
+            kind: 'swing_low',
+            level: protectedLow.level,
+            originIndex: protectedLow.originIndex,
+            confirmedIndex: protectedLow.confirmedIndex,
+            endIndex: Math.max(protectedLow.originIndex + 1, pullbackIdx),
+            isActive: false,
+            brokenByClose: false,
+          });
+          protectedLow = {
+            id: `swing-low-${pullbackIdx}-${bars[pullbackIdx].timestampIso ?? pullbackIdx}`,
+            kind: 'swing_low',
+            level: bars[pullbackIdx].low,
+            originIndex: pullbackIdx,
             confirmedIndex: i,
           };
+        }
+        targetHigh = null;
+      }
+    } else if (currentTrend === 'SELL' && protectedHigh) {
+      // Check CHoCH first: candle closes strictly above active Protected High -> flip BUY
+      if (i > protectedHigh.originIndex && bar.close > protectedHigh.level) {
+        segments.push({
+          id: protectedHigh.id,
+          kind: 'swing_high',
+          level: protectedHigh.level,
+          originIndex: protectedHigh.originIndex,
+          confirmedIndex: protectedHigh.confirmedIndex,
+          endIndex: i,
+          isActive: false,
+          brokenByClose: true,
+        });
+
+        const winLowIdx = findLowestWickIndex(protectedHigh.originIndex, i - 1);
+        protectedHigh = null;
+        targetHigh = null;
+        targetLow = null;
+        currentTrend = 'BUY';
+        lastBreakBarIndex = i;
+        lastBreakDirection = 'BUY';
+
+        if (winLowIdx !== null) {
+          protectedLow = {
+            id: `swing-low-${winLowIdx}-${bars[winLowIdx].timestampIso ?? winLowIdx}`,
+            kind: 'swing_low',
+            level: bars[winLowIdx].low,
+            originIndex: winLowIdx,
+            confirmedIndex: i,
+          };
+        }
+      } else if (targetLow !== null && i > targetLow.index && bar.close < targetLow.level) {
+        // Continuation BOS: High won targetLow!
+        const bounceIdx = findHighestWickIndex(targetLow.index + 1, i - 1);
+        const hasRealBounce =
+          bounceIdx !== null &&
+          bounceIdx > protectedHigh.originIndex &&
+          (bars[bounceIdx].high > bars[targetLow.index].high ||
+            (bounceIdx >= 1 && bars[bounceIdx].high > bars[bounceIdx - 1].high));
+
+        if (hasRealBounce && bounceIdx !== null) {
+          segments.push({
+            id: protectedHigh.id,
+            kind: 'swing_high',
+            level: protectedHigh.level,
+            originIndex: protectedHigh.originIndex,
+            confirmedIndex: protectedHigh.confirmedIndex,
+            endIndex: Math.max(protectedHigh.originIndex + 1, bounceIdx),
+            isActive: false,
+            brokenByClose: false,
+          });
+          protectedHigh = {
+            id: `swing-high-${bounceIdx}-${bars[bounceIdx].timestampIso ?? bounceIdx}`,
+            kind: 'swing_high',
+            level: bars[bounceIdx].high,
+            originIndex: bounceIdx,
+            confirmedIndex: i,
+          };
+        }
+        targetLow = null;
+      }
+    }
+
+    // Step 2: Confirm newly completed 5-bar Swing High / Swing Low as pending targets ONLY (never drawn until won!)
+    const p = i - rightBars;
+    if (p >= leftBars) {
+      if (isSwingHighPivot(p)) {
+        const highVal = bars[p].high;
+        if (currentTrend === null) {
+          targetHigh = { index: p, confirmedIndex: i, level: highVal };
+        } else if (currentTrend === 'BUY' && protectedLow && p > protectedLow.originIndex) {
+          if (targetHigh === null || highVal >= targetHigh.level) {
+            targetHigh = { index: p, confirmedIndex: i, level: highVal };
+          }
+        }
+      }
+
+      if (isSwingLowPivot(p)) {
+        const lowVal = bars[p].low;
+        if (currentTrend === null) {
+          targetLow = { index: p, confirmedIndex: i, level: lowVal };
+        } else if (currentTrend === 'SELL' && protectedHigh && p > protectedHigh.originIndex) {
+          if (targetLow === null || lowVal <= targetLow.level) {
+            targetLow = { index: p, confirmedIndex: i, level: lowVal };
+          }
         }
       }
     }
@@ -216,28 +341,26 @@ export function detectSwingTrendStructure(
   let activeLowSegment: SwingLevelSegment | null = null;
   let activeHighSegment: SwingLevelSegment | null = null;
 
-  if (activeLow) {
+  if (currentTrend === 'BUY' && protectedLow) {
     activeLowSegment = {
-      id: activeLow.id,
+      id: protectedLow.id,
       kind: 'swing_low',
-      level: activeLow.level,
-      originIndex: activeLow.originIndex,
-      confirmedIndex: activeLow.confirmedIndex,
-      endIndex: Math.max(activeLow.originIndex, tailIndex),
+      level: protectedLow.level,
+      originIndex: protectedLow.originIndex,
+      confirmedIndex: protectedLow.confirmedIndex,
+      endIndex: Math.max(protectedLow.originIndex, tailIndex),
       isActive: true,
       brokenByClose: false,
     };
     segments.push(activeLowSegment);
-  }
-
-  if (activeHigh) {
+  } else if (currentTrend === 'SELL' && protectedHigh) {
     activeHighSegment = {
-      id: activeHigh.id,
+      id: protectedHigh.id,
       kind: 'swing_high',
-      level: activeHigh.level,
-      originIndex: activeHigh.originIndex,
-      confirmedIndex: activeHigh.confirmedIndex,
-      endIndex: Math.max(activeHigh.originIndex, tailIndex),
+      level: protectedHigh.level,
+      originIndex: protectedHigh.originIndex,
+      confirmedIndex: protectedHigh.confirmedIndex,
+      endIndex: Math.max(protectedHigh.originIndex, tailIndex),
       isActive: true,
       brokenByClose: false,
     };
