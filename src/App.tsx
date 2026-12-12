@@ -76,17 +76,17 @@ const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
 ];
 
 const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
-  t01: 'หน้าจอรวม 3 กราฟ: ด้านบน M15 · กลาง M5 · ล่าง M1 (กราฟ WPR(14) + MA(20) สไตล์เดียวกันทั้ง 3 จอ พร้อมแจ้งเตือน M5/M1 ตาม CISD M30)',
+  t01: 'หน้าจอรวม 3 กราฟ: ด้านบน M15 · กลาง M5 · ล่าง M1 (กราฟ WPR(14) + MA(20) แจ้งเตือนเฉพาะ M5 และ M15 เมื่อ WPR ปิด > 80 / < 20 แบบสลับฝั่ง)',
   h4: 'กราฟ Timeframe H4 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
   h1: 'กราฟ Timeframe H1 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
-  m30: 'กราฟ Timeframe M30 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ส่วนระบบ CISD M30 ยังสแกนแจ้งเตือนเบื้องหลังปกติ)',
-  m15: 'กราฟ Timeframe M15 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
-  m5: 'กราฟ Timeframe M5 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อย่อตามเทรนด์ CISD M30',
-  m1: 'กราฟ Timeframe M1 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อย่อแล้วปิดผ่าน 50 ตามเทรนด์ CISD M30',
-  mtf: 'สรุปสถานะล่าสุดของ CISD H4 และ M30 ดูง่าย สบายตา',
+  m30: 'กราฟ Timeframe M30 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  m15: 'กราฟ Timeframe M15 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง',
+  m5: 'กราฟ Timeframe M5 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง',
+  m1: 'กราฟ Timeframe M1 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  mtf: 'สรุปสถานะล่าสุดของ CISD H4 และ M30 (ดูแนวโน้มอย่างเดียว ปิดแจ้งเตือน CISD แล้ว)',
   mql5: 'ปรับแต่งเงื่อนไขและดาวน์โหลดโค้ด MQL5 พร้อมใช้งานใน MetaTrader 5',
   android: 'คู่มือตั้งค่า MetaTrader 5 บน Android และดาวน์โหลดไฟล์เสียงแจ้งเตือนความยาว 10 วินาที',
-  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ CISD M30, M5 ย่อตัว และ M1 ย่อผ่าน 50 อัตโนมัติ',
+  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ WPR(14) > 80 / < 20 บน M5 และ M15 อัตโนมัติ',
   sheets: 'เชื่อมต่อบัญชี Google เพื่อบันทึกประวัติสัญญาณลง Google Sheets',
   deploy: 'ซิงค์โค้ดขึ้น GitHub และดาวน์โหลดแพ็กเกจสำหรับนำไปรันเฝ้ากราฟ 24 ชั่วโมงบน Server',
 };
@@ -294,13 +294,13 @@ export default function App() {
       id: `sample-${Date.now()}`,
       timestamp: nowStr,
       symbol: selectedSymbol,
-      timeframe: 'M30',
+      timeframe: 'M5',
       signal: isBuy ? 'BUY' : 'SELL',
       aoPrev: prevPrice,
       aoCurr: currPrice,
       price: currPrice,
       pushStatus: 'Android Push Sent',
-      note: isBuy ? 'ราคาปิดเหนือระดับ CISD' : 'ราคาปิดต่ำกว่าระดับ CISD',
+      note: isBuy ? 'WPR(14) ปิดต่ำกว่า 20 (-80)' : 'WPR(14) ปิดสูงกว่า 80 (-20)',
       syncedToSheet: false,
     });
   };
@@ -648,7 +648,7 @@ export default function App() {
                 onGoToTelegram={() => setActiveSection('telegram')}
                 telegramSyncedReady={telegramSyncedReady}
                 isWebMode={isWebMode}
-                disableAlerts={true}
+                disableAlerts={false}
                 splitRole="combined_top"
               />
               <StochM1ChartView
@@ -672,7 +672,7 @@ export default function App() {
                 onGoToTelegram={() => setActiveSection('telegram')}
                 telegramSyncedReady={telegramSyncedReady}
                 isWebMode={isWebMode}
-                disableAlerts={false}
+                disableAlerts={true}
                 splitRole="combined_bottom"
               />
             </div>
@@ -693,7 +693,7 @@ export default function App() {
               onGoToTelegram={() => setActiveSection('telegram')}
               telegramSyncedReady={telegramSyncedReady}
               isWebMode={isWebMode}
-              disableAlerts={activeSection !== 'm5' && activeSection !== 'm1'}
+              disableAlerts={activeSection !== 'm5' && activeSection !== 'm15'}
             />
           )}
 

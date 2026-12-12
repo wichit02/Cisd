@@ -65,9 +65,8 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
     'US100',
     'XAUUSD',
   ]);
-  const [m30CisdEnabled, setM30CisdEnabled] = useState<boolean>(true);
   const [stochM1Enabled, setStochM1Enabled] = useState<boolean>(true);
-  const [m1AlertEnabled, setM1AlertEnabled] = useState<boolean>(true);
+  const [m15WprEnabled, setM15WprEnabled] = useState<boolean>(true);
 
   const [hasSavedToken, setHasSavedToken] = useState(false);
   const [savedTokenMasked, setSavedTokenMasked] = useState('');
@@ -131,14 +130,11 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
           setMonitoredSymbols(validSyms);
         }
       }
-      if (typeof data.m30CisdEnabled === 'boolean') {
-        setM30CisdEnabled(data.m30CisdEnabled);
-      }
       if (typeof data.stochM1Enabled === 'boolean') {
         setStochM1Enabled(data.stochM1Enabled);
       }
-      if (typeof data.m1AlertEnabled === 'boolean') {
-        setM1AlertEnabled(data.m1AlertEnabled);
+      if (typeof data.m15WprEnabled === 'boolean') {
+        setM15WprEnabled(data.m15WprEnabled);
       }
       if (Array.isArray(data.events)) {
         setEvents(data.events);
@@ -162,7 +158,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
         text:
           data.newEventsCount > 0
             ? `ตรวจพบสัญญาณใหม่ ${data.newEventsCount} รายการ และส่งเข้า Telegram แล้ว`
-            : 'สแกนกราฟ M30 CISD, M5 WPR(14) และ M1 ล่าสุดแล้ว ระบบกำลังเฝ้ารอปิดแท่งสัญญาณใหม่',
+            : 'สแกนกราฟ M5 และ M15 WPR(14) ล่าสุดแล้ว ระบบกำลังเฝ้ารอปิดแท่งสัญญาณใหม่ (> 80 / < 20)',
       });
     } catch (err: any) {
       setStatusMessage({
@@ -294,11 +290,11 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
           telegramBotToken: botToken.trim(),
           telegramChatId: trimmedChatId,
           telegramMode,
-          m30CisdEnabled,
-          cisdTimeframes: ['M30'],
+          m30CisdEnabled: false,
+          m1AlertEnabled: false,
           symbols: monitoredSymbols,
           stochM1Enabled,
-          m1AlertEnabled,
+          m15WprEnabled,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -319,7 +315,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       setStatusMessage({
         type: data.telegramConfigured ? 'ok' : 'warn',
         text: data.telegramConfigured
-          ? 'บันทึกเรียบร้อย เซิร์ฟเวอร์เริ่มส่งสัญญาณ CISD M30 และ M5 WPR(14) ย่อตัวเข้าแชท Telegram อัตโนมัติแล้ว'
+          ? 'บันทึกเรียบร้อย เซิร์ฟเวอร์เริ่มส่งสัญญาณ WPR(14) > 80 / < 20 (M5 & M15) เข้าแชท Telegram อัตโนมัติแล้ว'
           : 'บันทึกแล้ว กรุณาตรวจสอบ Chat ID ตัวเลข (กด "ดึง Chat ID อัตโนมัติ" หากยังไม่ทราบเลข)',
       });
       await loadStatus();
@@ -352,11 +348,11 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
           telegramBotToken: botToken.trim(),
           telegramChatId: trimmedChatId,
           telegramMode,
-          m30CisdEnabled,
-          cisdTimeframes: ['M30'],
+          m30CisdEnabled: false,
+          m1AlertEnabled: false,
           symbols: monitoredSymbols,
           stochM1Enabled,
-          m1AlertEnabled,
+          m15WprEnabled,
         }),
       });
 
@@ -390,7 +386,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       applyMql5SyncIfChecked(botToken, trimmedChatId);
       setStatusMessage({
         type: 'ok',
-        text: 'ส่งข้อความทดสอบเข้า Telegram สำเร็จ พร้อมรับสัญญาณ CISD M30 และ M5 WPR(14) ย่อตัวอัตโนมัติแล้ว',
+        text: 'ส่งข้อความทดสอบเข้า Telegram สำเร็จ พร้อมรับสัญญาณ WPR(14) > 80 / < 20 (M5 & M15) อัตโนมัติแล้ว',
       });
       await loadStatus();
     } catch (err: any) {
@@ -455,7 +451,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
               ตั้งค่าการเชื่อมต่อ Telegram Bot
             </h2>
             <p className="mt-1 text-[13px] text-slate-600 dark:text-slate-400">
-              แจ้งเตือน CISD M30 ปิดแท่งกลับตัว, M5 ย่อตาม CISD M30 (&lt; 20 BUY / &gt; 80 SELL) และ M1 ย่อแล้วย้อนปิดผ่าน 50 เข้า Telegram อัตโนมัติ
+              แจ้งเตือนเฉพาะ WPR(14) ปิดสูงกว่า 80 (-20) และต่ำกว่า 20 (-80) แบบสลับฝั่ง บน M5 และ M15 เข้า Telegram อัตโนมัติ
             </p>
           </div>
           <span
@@ -645,29 +641,9 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
         <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
           <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2 dark:border-slate-800 dark:bg-slate-900/70">
             <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              ระบบสัญญาณที่เปิดรับการแจ้งเตือน (CISD M30 · M5 ย่อตัว · M1 ย่อผ่าน 50)
+              Timeframe ที่เปิดรับการแจ้งเตือน WPR(14) (เฉพาะ M5 และ M15 · ปิดแจ้งเตือน CISD แล้ว)
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !m30CisdEnabled;
-                  setM30CisdEnabled(next);
-                  void fetch('/api/monitor/config', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ m30CisdEnabled: next, cisdTimeframes: ['M30'] }),
-                  }).catch(() => {});
-                }}
-                className={`h-8 rounded-md px-3 font-mono text-xs font-semibold transition-colors ${
-                  m30CisdEnabled
-                    ? 'bg-slate-900 text-white dark:bg-blue-600'
-                    : 'border border-slate-200 bg-white text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                }`}
-              >
-                CISD · M30
-              </button>
-
               <button
                 type="button"
                 onClick={() => {
@@ -685,32 +661,32 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                     : 'border border-slate-200 bg-white text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                CISD M30 + WPR(14) · M5
+                WPR(14) · M5
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  const next = !m1AlertEnabled;
-                  setM1AlertEnabled(next);
+                  const next = !m15WprEnabled;
+                  setM15WprEnabled(next);
                   void fetch('/api/monitor/config', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ m1AlertEnabled: next }),
+                    body: JSON.stringify({ m15WprEnabled: next }),
                   }).catch(() => {});
                 }}
                 className={`h-8 rounded-md px-3 font-mono text-xs font-semibold transition-colors ${
-                  m1AlertEnabled
+                  m15WprEnabled
                     ? 'bg-slate-900 text-white dark:bg-blue-600'
                     : 'border border-slate-200 bg-white text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                CISD M30 + WPR 50 · M1
+                WPR(14) · M15
               </button>
             </div>
 
             <p className="pt-1 text-xs text-slate-600 dark:text-slate-400">
-              M30: ปิดแท่งกลับตัว CISD · M5: ตาม CISD M30 (ย่อ &lt; 20 BUY / เด้ง &gt; 80 SELL) · M1: ตาม CISD M30 (ย่อ &lt; 20 ย้อนปิด &gt; 50 BUY / เด้ง &gt; 80 ย้อนปิด &lt; 50 SELL)
+              M5 &amp; M15: ปิดสูงกว่า 80 (-20) เตือน SELL · ปิดต่ำกว่า 20 (-80) เตือน BUY · ไม่เตือนซ้ำหากยังอยู่ฝั่งเดิม (H4/H1/M30/M1 และ CISD ไม่แจ้งเตือน)
             </p>
 
             <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
@@ -902,9 +878,9 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                       <span className="font-medium text-slate-900 dark:text-slate-100">{ev.symbol}</span>
                       <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
                         {ev.strategy === 'STOCH'
-                          ? (ev.timeframe || 'M5').toUpperCase() === 'M1'
-                            ? `M1 ${ev.signal === 'BUY' ? '> 50' : '< 50'}`
-                            : `M5 ${ev.signal === 'BUY' ? '< 20' : '> 80'}`
+                          ? `${(ev.timeframe || 'M5').toUpperCase()} ${
+                              ev.signal === 'BUY' ? '< 20 (-80)' : '> 80 (-20)'
+                            }`
                           : `${ev.strategy || 'CISD'} ${ev.timeframe || 'M30'}`}
                       </span>
                       <span className="font-mono text-xs text-slate-600 tabular-nums dark:text-slate-300">
