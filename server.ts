@@ -348,6 +348,7 @@ const stochFeedCache = new Map<
   string,
   { expiresAt: number; fetchedAtMs: number; data: StochM1FeedResult }
 >();
+const stochInFlight = new Map<string, Promise<StochM1FeedResult>>();
 const tickCache = new Map<TradingSymbol, { expiresAt: number; data: MarketTickResult }>();
 
 const FIXED_TELEGRAM_CHAT_ID = '8217822307';
@@ -3569,81 +3570,6 @@ async function getLiveStochM1Feed(
   forceFresh = false,
   timeframe: StochTimeframe = 'M5'
 ): Promise<StochM1FeedResult> {
-  const mapping = YAHOO_SYMBOL_MAP[symbol];
-  const xmBridge = xmBridgeBySymbol[symbol];
-  const cfdStream = cfdStreamBySymbol[symbol];
-
-  const m30Feed: M15MarketFeedResult | null = null;
-
-  if (isXmBridgeActive(symbol)) {
-    let rawBridgeBars: StreamOhlcBar[] = [];
-    if (timeframe === 'M1') {
-      rawBridgeBars = xmBridge.barsByTf.M1.length >= 14 ? xmBridge.barsByTf.M1 : [];
-    } else if (timeframe === 'M5') {
-      rawBridgeBars =
-        xmBridge.barsByTf.M5.length >= 14
-          ? xmBridge.barsByTf.M5
-          : xmBridge.barsByTf.M1.length >= 70
-          ? xmBridge.barsByTf.M1
-          : [];
-    } else if (timeframe === 'M15') {
-      rawBridgeBars =
-        xmBridge.barsByTf.M15.length >= 14
-          ? xmBridge.barsByTf.M15
-          : xmBridge.barsByTf.M5.length >= 42
-          ? xmBridge.barsByTf.M5
-          : [];
-    } else if (timeframe === 'M30') {
-      rawBridgeBars =
-        xmBridge.barsByTf.M30.length >= 14
-          ? xmBridge.barsByTf.M30
-          : xmBridge.barsByTf.M15.length >= 28
-          ? xmBridge.barsByTf.M15
-          : [];
-    } else if (timeframe === 'H1') {
-      rawBridgeBars = xmBridge.barsByTf.M30.length >= 28 ? xmBridge.barsByTf.M30 : [];
-    }
-
-    if (rawBridgeBars.length > 0) {
-      const bridgeFeed = buildStochM1FeedFromBars({
-        symbol,
-        timeframe,
-        rawBars: rawBridgeBars,
-        source: `XM MT5 Live Bridge (${xmBridge.symbol})`,
-        feedProvider: 'xm_bridge',
-        brokerSymbol: xmBridge.symbol,
-        livePrice: xmBridge.bid > 0 ? xmBridge.bid : undefined,
-        livePriceTsSec: Math.floor(xmBridge.lastPushMs / 1000),
-        m30Feed,
-      });
-      if (bridgeFeed) return bridgeFeed;
-    }
-  }
-
-  const cfdBars = getCfdStreamWprBars(symbol, timeframe);
-  if (cfdBars.length >= 14) {
-    const cfdLivePrice = cfdStream.lastBid > 0 ? cfdStream.lastBid : cfdStream.lastPrice;
-    const nowSec = Math.floor(Date.now() / 1000);
-    const liveStreamFresh = cfdStream.connected && Date.now() - cfdStream.lastTickMs <= 20000;
-    const cfdFeed = buildStochM1FeedFromBars({
-      symbol,
-      timeframe,
-      rawBars: cfdBars,
-      source: `MT5 Forex CFD · ${mapping.label} (${cfdStream.activeBrokerSymbol})`,
-      feedProvider: 'cfd_ws',
-      brokerSymbol: cfdStream.activeBrokerSymbol,
-      livePrice:
-        cfdLivePrice > 0 && Date.now() - cfdStream.lastTickMs <= 120000
-          ? cfdLivePrice
-          : undefined,
-      livePriceTsSec: liveStreamFresh
-        ? Math.max(cfdStream.lastTickSec, nowSec)
-        : cfdStream.lastTickSec,
-      m30Feed,
-    });
-    if (cfdFeed) return cfdFeed;
-  }
-
   const cacheKey = `${symbol}:${timeframe}`;
   const bucketMs = getStochBucketMinutes(timeframe) * 60 * 1000;
   const nowMs = Date.now();
@@ -3673,14 +3599,126 @@ async function getLiveStochM1Feed(
     };
   }
 
-  const data = await fetchYahooStochM1(symbol, timeframe, m30Feed);
-  const fetchedAtMs = Date.now();
-  stochFeedCache.set(cacheKey, {
-    expiresAt: fetchedAtMs + 2000,
-    fetchedAtMs,
-    data,
+  const flightKey = forceFresh ? `${cacheKey}:fresh` : cacheKey;
+  const existingFlight = stochInFlight.get(flightKey);
+  if (existingFlight) {
+    const result = await existingFlight;
+    const symState = getOrCreateT01State(symbol);
+    return {
+      ...result,
+      serverLastSide:
+        timeframe === 'M15'
+          ? symState.m15LastSide
+          : timeframe === 'M5'
+          ? symState.stochM1LastSide
+          : null,
+      serverLastAlertBarIso:
+        timeframe === 'M15'
+          ? symState.m15LastAlertBarIso
+          : timeframe === 'M5'
+          ? symState.stochM1LastAlertBarIso
+          : null,
+      t01State: getT01StateSnapshot(symbol),
+    };
+  }
+
+  const runPromise = (async (): Promise<StochM1FeedResult> => {
+    const mapping = YAHOO_SYMBOL_MAP[symbol];
+    const xmBridge = xmBridgeBySymbol[symbol];
+    const cfdStream = cfdStreamBySymbol[symbol];
+    const m30Feed: M15MarketFeedResult | null = null;
+
+    if (isXmBridgeActive(symbol)) {
+      let rawBridgeBars: StreamOhlcBar[] = [];
+      if (timeframe === 'M1') {
+        rawBridgeBars = xmBridge.barsByTf.M1.length >= 14 ? xmBridge.barsByTf.M1 : [];
+      } else if (timeframe === 'M5') {
+        rawBridgeBars =
+          xmBridge.barsByTf.M5.length >= 14
+            ? xmBridge.barsByTf.M5
+            : xmBridge.barsByTf.M1.length >= 70
+            ? xmBridge.barsByTf.M1
+            : [];
+      } else if (timeframe === 'M15') {
+        rawBridgeBars =
+          xmBridge.barsByTf.M15.length >= 14
+            ? xmBridge.barsByTf.M15
+            : xmBridge.barsByTf.M5.length >= 42
+            ? xmBridge.barsByTf.M5
+            : [];
+      } else if (timeframe === 'M30') {
+        rawBridgeBars =
+          xmBridge.barsByTf.M30.length >= 14
+            ? xmBridge.barsByTf.M30
+            : xmBridge.barsByTf.M15.length >= 28
+            ? xmBridge.barsByTf.M15
+            : [];
+      } else if (timeframe === 'H1') {
+        rawBridgeBars = xmBridge.barsByTf.M30.length >= 28 ? xmBridge.barsByTf.M30 : [];
+      }
+
+      if (rawBridgeBars.length > 0) {
+        const bridgeFeed = buildStochM1FeedFromBars({
+          symbol,
+          timeframe,
+          rawBars: rawBridgeBars,
+          source: `XM MT5 Live Bridge (${xmBridge.symbol})`,
+          feedProvider: 'xm_bridge',
+          brokerSymbol: xmBridge.symbol,
+          livePrice: xmBridge.bid > 0 ? xmBridge.bid : undefined,
+          livePriceTsSec: Math.floor(xmBridge.lastPushMs / 1000),
+          m30Feed,
+        });
+        if (bridgeFeed) {
+          const ts = Date.now();
+          stochFeedCache.set(cacheKey, { expiresAt: ts + 1200, fetchedAtMs: ts, data: bridgeFeed });
+          return bridgeFeed;
+        }
+      }
+    }
+
+    const cfdBars = getCfdStreamWprBars(symbol, timeframe);
+    if (cfdBars.length >= 14) {
+      const cfdLivePrice = cfdStream.lastBid > 0 ? cfdStream.lastBid : cfdStream.lastPrice;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const liveStreamFresh = cfdStream.connected && Date.now() - cfdStream.lastTickMs <= 20000;
+      const cfdFeed = buildStochM1FeedFromBars({
+        symbol,
+        timeframe,
+        rawBars: cfdBars,
+        source: `MT5 Forex CFD · ${mapping.label} (${cfdStream.activeBrokerSymbol})`,
+        feedProvider: 'cfd_ws',
+        brokerSymbol: cfdStream.activeBrokerSymbol,
+        livePrice:
+          cfdLivePrice > 0 && Date.now() - cfdStream.lastTickMs <= 120000
+            ? cfdLivePrice
+            : undefined,
+        livePriceTsSec: liveStreamFresh
+          ? Math.max(cfdStream.lastTickSec, nowSec)
+          : cfdStream.lastTickSec,
+        m30Feed,
+      });
+      if (cfdFeed) {
+        const ts = Date.now();
+        stochFeedCache.set(cacheKey, { expiresAt: ts + 1200, fetchedAtMs: ts, data: cfdFeed });
+        return cfdFeed;
+      }
+    }
+
+    const data = await fetchYahooStochM1(symbol, timeframe, m30Feed);
+    const fetchedAtMs = Date.now();
+    stochFeedCache.set(cacheKey, {
+      expiresAt: fetchedAtMs + 2500,
+      fetchedAtMs,
+      data,
+    });
+    return data;
+  })().finally(() => {
+    stochInFlight.delete(flightKey);
   });
-  return data;
+
+  stochInFlight.set(flightKey, runPromise);
+  return runPromise;
 }
 
 async function getLiveTick(symbol: TradingSymbol): Promise<MarketTickResult> {
@@ -4757,6 +4795,32 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
+  app.use('/api', (req, res, next) => {
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    if (!/\bgzip\b/i.test(acceptEnc)) {
+      next();
+      return;
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      try {
+        const jsonStr = JSON.stringify(body);
+        if (jsonStr.length >= 1024) {
+          const gz = zlib.gzipSync(jsonStr, { level: 6 });
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Length', String(gz.length));
+          return res.send(gz);
+        }
+      } catch {
+        // Fallback to standard JSON response if compression fails
+      }
+      return origJson(body);
+    }) as typeof res.json;
+    next();
+  });
+
   app.get('/api/mt5/bridge-status', (req, res) => {
     const rawSym = String(req.query.symbol || 'US100').toUpperCase();
     const sym: TradingSymbol = rawSym in YAHOO_SYMBOL_MAP ? (rawSym as TradingSymbol) : 'US100';
@@ -4974,6 +5038,11 @@ async function startServer() {
     const rawSymbol = String(req.query.symbol || 'US100').toUpperCase();
     const rawTf = String(req.query.tf || 'M5').toUpperCase() as StochTimeframe;
     const forceFresh = req.query.fresh === '1';
+    const rawBarsLimit = Number(req.query.bars);
+    const barsLimit =
+      Number.isFinite(rawBarsLimit) && rawBarsLimit > 0
+        ? Math.max(100, Math.min(500, Math.floor(rawBarsLimit)))
+        : 500;
     if (!(rawSymbol in YAHOO_SYMBOL_MAP)) {
       res.status(400).json({ error: 'ไม่รองรับสินทรัพย์นี้' });
       return;
@@ -4988,6 +5057,13 @@ async function startServer() {
         forceFresh,
         rawTf
       );
+      if (barsLimit < data.bars.length) {
+        res.json({
+          ...data,
+          bars: data.bars.slice(-barsLimit),
+        });
+        return;
+      }
       res.json(data);
     } catch (err: any) {
       res.status(502).json({
