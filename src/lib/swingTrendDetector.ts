@@ -38,6 +38,7 @@ export interface SwingTrendOptions {
 
 interface PivotPoint {
   index: number;
+  legStartIndex: number;
   confirmedIndex: number;
   level: number;
 }
@@ -154,7 +155,7 @@ export function detectSwingTrendStructure(
       const wonLow = targetLow !== null && i > targetLow.index && bar.close < targetLow.level;
 
       if (wonHigh && (!wonLow || bar.close >= bar.open) && targetHigh) {
-        const winLowIdx = findLowestWickIndex(targetHigh.index, i - 1);
+        const winLowIdx = findLowestWickIndex(targetHigh.legStartIndex, i - 1);
         if (winLowIdx !== null) {
           currentTrend = 'BUY';
           lastBreakBarIndex = i;
@@ -170,7 +171,7 @@ export function detectSwingTrendStructure(
           targetLow = null;
         }
       } else if (wonLow && targetLow) {
-        const winHighIdx = findHighestWickIndex(targetLow.index, i - 1);
+        const winHighIdx = findHighestWickIndex(targetLow.legStartIndex, i - 1);
         if (winHighIdx !== null) {
           currentTrend = 'SELL';
           lastBreakBarIndex = i;
@@ -219,29 +220,42 @@ export function detectSwingTrendStructure(
         }
       } else if (targetHigh !== null && i > targetHigh.index && bar.close > targetHigh.level) {
         // Continuation BOS: Low won targetHigh!
-        const pullbackIdx = findLowestWickIndex(targetHigh.index + 1, i - 1);
-        const hasRealPullback =
-          pullbackIdx !== null &&
-          pullbackIdx > protectedLow.originIndex &&
-          (bars[pullbackIdx].low < bars[targetHigh.index].low ||
-            (pullbackIdx >= 1 && bars[pullbackIdx].low < bars[pullbackIdx - 1].low));
+        const directIdx = findLowestWickIndex(targetHigh.index + 1, i - 1);
+        const directIsRealPullback =
+          directIdx !== null &&
+          directIdx > protectedLow.originIndex &&
+          (bars[directIdx].low < bars[targetHigh.index].low ||
+            (directIdx >= 1 && bars[directIdx].low < bars[directIdx - 1].low));
 
-        if (hasRealPullback && pullbackIdx !== null) {
+        let chosenIdx = directIsRealPullback ? directIdx : null;
+        if (chosenIdx === null && targetHigh.legStartIndex < targetHigh.index) {
+          const legIdx = findLowestWickIndex(targetHigh.legStartIndex + 1, i - 1);
+          if (
+            legIdx !== null &&
+            legIdx > protectedLow.originIndex &&
+            (bars[legIdx].low < bars[targetHigh.legStartIndex].low ||
+              (legIdx >= 1 && bars[legIdx].low < bars[legIdx - 1].low))
+          ) {
+            chosenIdx = legIdx;
+          }
+        }
+
+        if (chosenIdx !== null) {
           segments.push({
             id: protectedLow.id,
             kind: 'swing_low',
             level: protectedLow.level,
             originIndex: protectedLow.originIndex,
             confirmedIndex: protectedLow.confirmedIndex,
-            endIndex: Math.max(protectedLow.originIndex + 1, pullbackIdx),
+            endIndex: Math.max(protectedLow.originIndex + 1, chosenIdx),
             isActive: false,
             brokenByClose: false,
           });
           protectedLow = {
-            id: `swing-low-${pullbackIdx}-${bars[pullbackIdx].timestampIso ?? pullbackIdx}`,
+            id: `swing-low-${chosenIdx}-${bars[chosenIdx].timestampIso ?? chosenIdx}`,
             kind: 'swing_low',
-            level: bars[pullbackIdx].low,
-            originIndex: pullbackIdx,
+            level: bars[chosenIdx].low,
+            originIndex: chosenIdx,
             confirmedIndex: i,
           };
         }
@@ -280,29 +294,42 @@ export function detectSwingTrendStructure(
         }
       } else if (targetLow !== null && i > targetLow.index && bar.close < targetLow.level) {
         // Continuation BOS: High won targetLow!
-        const bounceIdx = findHighestWickIndex(targetLow.index + 1, i - 1);
-        const hasRealBounce =
-          bounceIdx !== null &&
-          bounceIdx > protectedHigh.originIndex &&
-          (bars[bounceIdx].high > bars[targetLow.index].high ||
-            (bounceIdx >= 1 && bars[bounceIdx].high > bars[bounceIdx - 1].high));
+        const directIdx = findHighestWickIndex(targetLow.index + 1, i - 1);
+        const directIsRealBounce =
+          directIdx !== null &&
+          directIdx > protectedHigh.originIndex &&
+          (bars[directIdx].high > bars[targetLow.index].high ||
+            (directIdx >= 1 && bars[directIdx].high > bars[directIdx - 1].high));
 
-        if (hasRealBounce && bounceIdx !== null) {
+        let chosenIdx = directIsRealBounce ? directIdx : null;
+        if (chosenIdx === null && targetLow.legStartIndex < targetLow.index) {
+          const legIdx = findHighestWickIndex(targetLow.legStartIndex + 1, i - 1);
+          if (
+            legIdx !== null &&
+            legIdx > protectedHigh.originIndex &&
+            (bars[legIdx].high > bars[targetLow.legStartIndex].high ||
+              (legIdx >= 1 && bars[legIdx].high > bars[legIdx - 1].high))
+          ) {
+            chosenIdx = legIdx;
+          }
+        }
+
+        if (chosenIdx !== null) {
           segments.push({
             id: protectedHigh.id,
             kind: 'swing_high',
             level: protectedHigh.level,
             originIndex: protectedHigh.originIndex,
             confirmedIndex: protectedHigh.confirmedIndex,
-            endIndex: Math.max(protectedHigh.originIndex + 1, bounceIdx),
+            endIndex: Math.max(protectedHigh.originIndex + 1, chosenIdx),
             isActive: false,
             brokenByClose: false,
           });
           protectedHigh = {
-            id: `swing-high-${bounceIdx}-${bars[bounceIdx].timestampIso ?? bounceIdx}`,
+            id: `swing-high-${chosenIdx}-${bars[chosenIdx].timestampIso ?? chosenIdx}`,
             kind: 'swing_high',
-            level: bars[bounceIdx].high,
-            originIndex: bounceIdx,
+            level: bars[chosenIdx].high,
+            originIndex: chosenIdx,
             confirmedIndex: i,
           };
         }
@@ -316,10 +343,20 @@ export function detectSwingTrendStructure(
       if (isSwingHighPivot(p)) {
         const highVal = bars[p].high;
         if (currentTrend === null) {
-          targetHigh = { index: p, confirmedIndex: i, level: highVal };
+          targetHigh = {
+            index: p,
+            legStartIndex: targetHigh ? Math.min(targetHigh.legStartIndex, p) : p,
+            confirmedIndex: i,
+            level: highVal,
+          };
         } else if (currentTrend === 'BUY' && protectedLow && p > protectedLow.originIndex) {
           if (targetHigh === null || highVal >= targetHigh.level) {
-            targetHigh = { index: p, confirmedIndex: i, level: highVal };
+            targetHigh = {
+              index: p,
+              legStartIndex: targetHigh ? Math.min(targetHigh.legStartIndex, p) : p,
+              confirmedIndex: i,
+              level: highVal,
+            };
           }
         }
       }
@@ -327,10 +364,20 @@ export function detectSwingTrendStructure(
       if (isSwingLowPivot(p)) {
         const lowVal = bars[p].low;
         if (currentTrend === null) {
-          targetLow = { index: p, confirmedIndex: i, level: lowVal };
+          targetLow = {
+            index: p,
+            legStartIndex: targetLow ? Math.min(targetLow.legStartIndex, p) : p,
+            confirmedIndex: i,
+            level: lowVal,
+          };
         } else if (currentTrend === 'SELL' && protectedHigh && p > protectedHigh.originIndex) {
           if (targetLow === null || lowVal <= targetLow.level) {
-            targetLow = { index: p, confirmedIndex: i, level: lowVal };
+            targetLow = {
+              index: p,
+              legStartIndex: targetLow ? Math.min(targetLow.legStartIndex, p) : p,
+              confirmedIndex: i,
+              level: lowVal,
+            };
           }
         }
       }
