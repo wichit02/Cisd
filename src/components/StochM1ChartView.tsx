@@ -35,10 +35,6 @@ import {
   updateFormingBarWprOnly,
 } from '../lib/stochDetector';
 import {
-  detectSwingTrendStructure,
-  type SwingLevelSegment,
-} from '../lib/swingTrendDetector';
-import {
   appendNextStochM1Bar,
   finalizeStochM1BarAndOpenNext,
   generateInitialStochM1Series,
@@ -1753,33 +1749,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     };
   }, [visibleBars, plotLeft, slotW, candleW, priceTopY, priceH, chartMetrics]);
 
-  // M5 Swing High / Swing Low structure (wick levels broken strictly by candle body close)
-  const m5SwingStructure = useMemo(() => {
-    if (isM1) return null;
-    return detectSwingTrendStructure(seriesState.bars, {
-      leftBars: 2,
-      rightBars: 2,
-      excludeLastBar: true,
-    });
-  }, [isM1, seriesState.bars]);
-
-  const visibleM5SwingSegments = useMemo(() => {
-    if (isM1 || !m5SwingStructure || visibleBars.length === 0) return [];
-    const visLast = visibleBars.length - 1;
-    const mapped: Array<SwingLevelSegment & { visStart: number; visEnd: number }> = [];
-    for (const seg of m5SwingStructure.segments) {
-      const rawStart = seg.originIndex - visibleStartIdx;
-      const rawEnd = seg.endIndex - visibleStartIdx;
-      if (rawEnd < 0 || rawStart > visLast) continue;
-      mapped.push({
-        ...seg,
-        visStart: Math.max(0, rawStart),
-        visEnd: Math.min(visLast, rawEnd),
-      });
-    }
-    return mapped;
-  }, [isM1, m5SwingStructure, visibleBars.length, visibleStartIdx]);
-
   // M1 directional signal arrows strictly aligned with M30 CISD bias
   const m1ArrowPaths = useMemo(() => {
     if (!isM1 || visibleBars.length < 2) {
@@ -2255,26 +2224,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     : 'M30 ขาลง (รอเด้ง > 80 SELL)'
                   : 'รอแนว M30 CISD'}
               </span>
-              {!isM1 && m5SwingStructure && (
-                <span
-                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
-                    m5SwingStructure.currentTrend === 'BUY'
-                      ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-300'
-                      : m5SwingStructure.currentTrend === 'SELL'
-                      ? 'border-orange-400/35 bg-orange-500/12 text-orange-300'
-                      : 'border-slate-700/80 bg-slate-800/70 text-slate-300'
-                  }`}
-                >
-                  <span>
-                    เทรน M5:{' '}
-                    {m5SwingStructure.currentTrend === 'BUY'
-                      ? 'ขาขึ้น (ปิด > High)'
-                      : m5SwingStructure.currentTrend === 'SELL'
-                      ? 'ขาลง (ปิด < Low)'
-                      : 'รอปิดทะลุ'}
-                  </span>
-                </span>
-              )}
             </div>
             {feedMode === 'live' ? (
               <div className="flex items-center gap-1.5 text-slate-300 tabular-nums">
@@ -2387,12 +2336,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-amber-300">
               {timeframe}
             </span>
-            {(!isM1 ? m5SwingStructure?.currentTrend === 'BUY' : effectiveDisplaySide === 'ABOVE_50') ? (
+            {effectiveDisplaySide === 'ABOVE_50' ? (
               <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/45 bg-emerald-500/18 px-3 py-1.5 text-[13px] sm:text-sm font-bold leading-none text-emerald-300 shadow-[0_0_16px_-6px_rgba(52,211,153,0.45)]">
                 <ArrowUp className="h-4 w-4 stroke-[2.5]" />
                 <span>ขาขึ้น</span>
               </span>
-            ) : (!isM1 ? m5SwingStructure?.currentTrend === 'SELL' : effectiveDisplaySide === 'BELOW_50') ? (
+            ) : effectiveDisplaySide === 'BELOW_50' ? (
               <span className="inline-flex items-center gap-1 rounded-xl border border-orange-400/45 bg-orange-500/18 px-3 py-1.5 text-[13px] sm:text-sm font-bold leading-none text-orange-300 shadow-[0_0_16px_-6px_rgba(251,146,60,0.45)]">
                 <ArrowDown className="h-4 w-4 stroke-[2.5]" />
                 <span>ขาลง</span>
@@ -2654,31 +2603,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       shapeRendering="geometricPrecision"
                     />
                   )}
-
-                  {/* M5 Swing Low / Swing High Horizontal Structure Lines (Broken Strictly by Candle Close) */}
-                  {!isM1 &&
-                    visibleM5SwingSegments.map((seg) => {
-                      const yLvl = priceToY(seg.level);
-                      const x1 = plotLeft + 6 + seg.visStart * slotW + slotW * 0.15;
-                      const rawX2 = plotLeft + 6 + seg.visEnd * slotW + slotW * 0.85;
-                      const x2 = seg.isActive
-                        ? Math.min(plotRight - 4, rawX2 + slotW * 2.5)
-                        : rawX2;
-                      const lineColor = seg.kind === 'swing_low' ? '#34d399' : '#fb923c';
-                      return (
-                        <line
-                          key={seg.id}
-                          x1={x1}
-                          y1={yLvl}
-                          x2={Math.max(x1 + 3, x2)}
-                          y2={yLvl}
-                          stroke={lineColor}
-                          strokeWidth={seg.isActive ? '2.5' : '2.1'}
-                          strokeLinecap="round"
-                          opacity={seg.isActive ? 0.96 : 0.78}
-                        />
-                      );
-                    })}
 
                   {/* M1 Indicator Signal Arrows (Strictly Aligned with CISD M30 Side) */}
                   {isM1 && m1ArrowPaths.buyArrowsD && (
