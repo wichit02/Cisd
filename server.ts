@@ -2742,16 +2742,18 @@ function buildCisdFeedFromBars(params: {
 // Persistent Real-Time MT5 Forex CFD WebSocket Streams (per asset, zero Futures delay)
 const CFD_BROKER_SYMBOLS_BY_SYMBOL: Record<TradingSymbol, readonly string[]> = {
   US100: ['PEPPERSTONE:NAS100', 'BLACKBULL:NAS100', 'FOREXCOM:NAS100'],
-  BTCUSD: ['PEPPERSTONE:BTCUSD', 'BINANCE:BTCUSDT', 'COINBASE:BTCUSD', 'OANDA:BTCUSD'],
+  BTCUSD: ['COINBASE:BTCUSD', 'BITSTAMP:BTCUSD', 'BINANCE:BTCUSDT', 'OANDA:BTCUSD'],
   XAUUSD: ['OANDA:XAUUSD', 'PEPPERSTONE:XAUUSD', 'FOREXCOM:XAUUSD', 'BLACKBULL:XAUUSD'],
 };
 
 interface CfdSymbolStreamState {
   connected: boolean;
+  connectedAtMs: number;
   brokerIndex: number;
   activeBrokerSymbol: string;
   lastMessageMs: number;
   lastTickMs: number;
+  lastLpTimeSec: number;
   lastPrice: number;
   lastBid: number;
   lastAsk: number;
@@ -2769,10 +2771,12 @@ interface CfdSymbolStreamState {
 function createCfdStreamState(sym: TradingSymbol): CfdSymbolStreamState {
   return {
     connected: false,
+    connectedAtMs: 0,
     brokerIndex: 0,
     activeBrokerSymbol: CFD_BROKER_SYMBOLS_BY_SYMBOL[sym][0],
     lastMessageMs: 0,
     lastTickMs: 0,
+    lastLpTimeSec: 0,
     lastPrice: 0,
     lastBid: 0,
     lastAsk: 0,
@@ -2871,6 +2875,13 @@ function connectCfdWebSocket(symbol: TradingSymbol) {
 
   const brokerSym = brokerList[st.brokerIndex] || brokerList[0];
   st.activeBrokerSymbol = brokerSym;
+  st.connectedAtMs = 0;
+  st.lastTickMs = 0;
+  st.lastLpTimeSec = 0;
+  st.lastTickSec = 0;
+  st.lastPrice = 0;
+  st.lastBid = 0;
+  st.lastAsk = 0;
   st.barsM1.clear();
   st.barsM5.clear();
   st.barsM15.clear();
@@ -2903,6 +2914,7 @@ function connectCfdWebSocket(symbol: TradingSymbol) {
 
   ws.onopen = () => {
     st.connected = true;
+    st.connectedAtMs = Date.now();
     st.lastMessageMs = Date.now();
     sendTvPacket(ws, 'set_auth_token', ['unauthorized_user_token']);
     sendTvPacket(ws, 'quote_create_session', [qs]);
@@ -2975,16 +2987,23 @@ function connectCfdWebSocket(symbol: TradingSymbol) {
               : 0;
           if (chosen > 0) {
             const nowSec = Math.floor(Date.now() / 1000);
-            const rawLpTime =
-              Number.isFinite(Number(v.lp_time)) && Number(v.lp_time) > 0
-                ? Math.floor(Number(v.lp_time))
-                : nowSec;
-            const hasFreshBidAsk =
-              (Number.isFinite(nextBid) && nextBid > 0) ||
-              (Number.isFinite(nextAsk) && nextAsk > 0);
+            const hasExplicitLpTime =
+              Number.isFinite(Number(v.lp_time)) && Number(v.lp_time) > 0;
+            const rawLpTime = hasExplicitLpTime ? Math.floor(Number(v.lp_time)) : 0;
+            if (rawLpTime > 0) {
+              st.lastLpTimeSec = rawLpTime;
+            }
+            const lpTimeIsFresh = rawLpTime > 0 && nowSec - rawLpTime <= 300;
+            const deltaPacketIsLive =
+              !hasExplicitLpTime &&
+              (st.lastLpTimeSec === 0 || nowSec - st.lastLpTimeSec <= 300);
             st.lastPrice = chosen;
-            st.lastTickMs = Date.now();
-            st.lastTickSec = hasFreshBidAsk ? Math.max(rawLpTime, nowSec) : rawLpTime;
+            if (lpTimeIsFresh || deltaPacketIsLive) {
+              st.lastTickMs = Date.now();
+              st.lastTickSec = lpTimeIsFresh ? Math.max(rawLpTime, nowSec) : nowSec;
+            } else if (st.lastTickSec === 0 && rawLpTime > 0) {
+              st.lastTickSec = rawLpTime;
+            }
           }
         } else if ((msg.m === 'timescale_update' || msg.m === 'du') && Array.isArray(msg.p)) {
           const payload = msg.p[1] || {};
@@ -3036,7 +3055,14 @@ for (const sym of ALL_SYMBOLS) {
 setInterval(() => {
   for (const sym of ALL_SYMBOLS) {
     const st = cfdStreamBySymbol[sym];
-    if (st.connected && Date.now() - st.lastMessageMs > 30000) {
+    if (!st.connected) continue;
+    const messageTimedOut = Date.now() - st.lastMessageMs > 30000;
+    const btcFeedStale =
+      sym === 'BTCUSD' &&
+      st.connectedAtMs > 0 &&
+      Date.now() - st.connectedAtMs > 15000 &&
+      (st.lastTickMs === 0 || Date.now() - st.lastTickMs > 45000);
+    if (messageTimedOut || btcFeedStale) {
       st.connected = false;
       scheduleCfdReconnect(sym, 1000, true);
     }
@@ -3124,7 +3150,12 @@ async function getLiveCisdFeed(
 
   // Priority 2: Real-Time Forex/MT5 CFD WebSocket Stream (zero Futures delay)
   const cfdRawBars = getCfdStreamBars(symbol, timeframe);
-  if (cfdRawBars.length >= 20) {
+  const latestCisdBarSec = cfdRawBars.length > 0 ? cfdRawBars[cfdRawBars.length - 1].tsSec : 0;
+  const btcCisdCfdStale =
+    symbol === 'BTCUSD' &&
+    Math.floor(Date.now() / 1000) - latestCisdBarSec > 2400 &&
+    Date.now() - cfdStream.lastTickMs > 60000;
+  if (cfdRawBars.length >= 20 && !btcCisdCfdStale) {
     const cfdLivePrice = cfdStream.lastBid > 0 ? cfdStream.lastBid : cfdStream.lastPrice;
     const cfdFeed = buildCisdFeedFromBars({
       symbol,
@@ -3693,7 +3724,13 @@ async function getLiveStochM1Feed(
     }
 
     const cfdBars = getCfdStreamWprBars(symbol, timeframe);
-    if (cfdBars.length >= 14) {
+    const latestCfdBarSec = cfdBars.length > 0 ? cfdBars[cfdBars.length - 1].tsSec : 0;
+    const cfdMaxAgeSec = YAHOO_STOCH_PARAMS[timeframe].maxAgeMinutes * 60;
+    const btcCfdBarsStale =
+      symbol === 'BTCUSD' &&
+      Math.floor(Date.now() / 1000) - latestCfdBarSec > cfdMaxAgeSec &&
+      Date.now() - cfdStream.lastTickMs > 60000;
+    if (cfdBars.length >= 14 && !btcCfdBarsStale) {
       const cfdLivePrice = cfdStream.lastBid > 0 ? cfdStream.lastBid : cfdStream.lastPrice;
       const nowSec = Math.floor(Date.now() / 1000);
       const liveStreamFresh = cfdStream.connected && Date.now() - cfdStream.lastTickMs <= 20000;
