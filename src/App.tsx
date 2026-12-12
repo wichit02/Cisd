@@ -640,7 +640,7 @@ export default function App() {
           {activeSection === 't01' && (
             <div className="space-y-0">
               <StochM1ChartView
-                key={`stoch-m15-split-top-${selectedSymbol}`}
+                key="stoch-m15-split-top"
                 symbol={selectedSymbol}
                 timeframe="M15"
                 customPrefix={mql5Config.customPrefix}
@@ -652,7 +652,7 @@ export default function App() {
                 splitRole="combined_top"
               />
               <StochM1ChartView
-                key={`stoch-m5-split-middle-${selectedSymbol}`}
+                key="stoch-m5-split-middle"
                 symbol={selectedSymbol}
                 timeframe="M5"
                 customPrefix={mql5Config.customPrefix}
@@ -664,7 +664,7 @@ export default function App() {
                 splitRole="combined_middle"
               />
               <StochM1ChartView
-                key={`stoch-m1-split-bottom-${selectedSymbol}`}
+                key="stoch-m1-split-bottom"
                 symbol={selectedSymbol}
                 timeframe="M1"
                 customPrefix={mql5Config.customPrefix}
@@ -685,7 +685,7 @@ export default function App() {
             activeSection === 'm5' ||
             activeSection === 'm1') && (
             <StochM1ChartView
-              key={`stoch-${activeSection}-${selectedSymbol}`}
+              key={`stoch-${activeSection}`}
               symbol={selectedSymbol}
               timeframe={activeSection.toUpperCase() as StochTimeframe}
               customPrefix={mql5Config.customPrefix}

@@ -56,6 +56,15 @@ import {
   subscribeDeviceToWebPush,
 } from '../lib/webPushClient';
 
+import {
+  fetchSharedMarketTick,
+  fetchSharedMonitorStatus,
+  fetchSharedStochFeed,
+  getCachedStochFeed,
+  invalidateSharedMonitorStatusCache,
+  prefetchSymbolsForTimeframes,
+} from '../lib/marketClientCache';
+
 export type StochM1DirectionFilter = 'both' | 'below50_only' | 'above50_only';
 
 interface StochM1ChartViewProps {
@@ -68,28 +77,6 @@ interface StochM1ChartViewProps {
   symbol?: TradingSymbol;
   timeframe?: StochTimeframe;
   disableAlerts?: boolean;
-}
-
-interface LiveStochFeedResponse {
-  symbol: TradingSymbol;
-  timeframe: StochTimeframe;
-  source: string;
-  feedProvider?: 'xm_bridge' | 'cfd_ws' | 'yahoo_fallback';
-  brokerSymbol?: string;
-  xmBridgeConnected?: boolean;
-  cfdWsConnected?: boolean;
-  marketState: string;
-  fetchedAt: string;
-  bars: StochM1Bar[];
-  currentSide: StochSide | null;
-  serverLastSide: StochSide | null;
-  serverLastAlertBarIso: string | null;
-  latestStochK: number | null;
-  latestClosedStochK: number | null;
-  lastSwitchInfo: LastStochSwitchInfo | null;
-  m30CisdTrend?: M30CisdBias;
-  m30CisdLevel?: number | null;
-  m30CisdBarIso?: string | null;
 }
 
 interface StochAlertToast {
@@ -204,11 +191,31 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const [simM30Trend, setSimM30Trend] = useState<'BUY' | 'SELL'>('BUY');
   const simM30TrendRef = useRef<'BUY' | 'SELL'>('BUY');
   simM30TrendRef.current = simM30Trend;
-  const [seriesState, setSeriesState] = useState(() =>
-    generateInitialStochM1Series(symbol, 360, timeframe, 'BUY')
+  const [seriesState, setSeriesState] = useState(() => {
+    const cached = getCachedStochFeed(symbol, timeframe);
+    if (cached && cached.bars.length > 0) {
+      return {
+        bars: cached.bars,
+        currentSide: cached.currentSide,
+        latestStochK: cached.latestStochK,
+        latestClosedStochK: cached.latestClosedStochK,
+        lastSwitchInfo: cached.lastSwitchInfo,
+      };
+    }
+    return {
+      bars: [] as StochM1Bar[],
+      currentSide: null as StochSide | null,
+      latestStochK: null as number | null,
+      latestClosedStochK: null as number | null,
+      lastSwitchInfo: null as LastStochSwitchInfo | null,
+    };
+  });
+  const [marketState, setMarketState] = useState<string>(
+    () => getCachedStochFeed(symbol, timeframe)?.marketState || ''
   );
-  const [marketState, setMarketState] = useState<string>('');
-  const [isLoadingLive, setIsLoadingLive] = useState(false);
+  const [isLoadingLive, setIsLoadingLive] = useState<boolean>(
+    () => !getCachedStochFeed(symbol, timeframe)?.bars.length
+  );
   const [liveError, setLiveError] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -234,8 +241,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     'US100',
     'XAUUSD',
   ]);
-  const [serverLastSide, setServerLastSide] = useState<StochSide | null>(null);
-  const [serverLastAlertBarIso, setServerLastAlertBarIso] = useState<string | null>(null);
+  const [serverLastSide, setServerLastSide] = useState<StochSide | null>(() =>
+    isAlertTimeframe ? getCachedStochFeed(symbol, timeframe)?.serverLastSide ?? null : null
+  );
+  const [serverLastAlertBarIso, setServerLastAlertBarIso] = useState<string | null>(() =>
+    isAlertTimeframe
+      ? getCachedStochFeed(symbol, timeframe)?.serverLastAlertBarIso ?? null
+      : null
+  );
   const [serverTelegramConfigured, setServerTelegramConfigured] = useState<boolean | null>(
     null
   );
@@ -259,8 +272,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
   const [feedProvider, setFeedProvider] = useState<
     'xm_bridge' | 'cfd_ws' | 'yahoo_fallback' | null
-  >(null);
-  const [brokerSymbolLabel, setBrokerSymbolLabel] = useState<string>('');
+  >(() => getCachedStochFeed(symbol, timeframe)?.feedProvider ?? null);
+  const [brokerSymbolLabel, setBrokerSymbolLabel] = useState<string>(
+    () => getCachedStochFeed(symbol, timeframe)?.brokerSymbol ?? ''
+  );
   const [alertToast, setAlertToast] = useState<StochAlertToast | null>(null);
   const [simNoticeToast, setSimNoticeToast] = useState<string | null>(null);
   const [latestAlertBanner, setLatestAlertBanner] = useState<string | null>(null);
@@ -317,6 +332,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const lastClientSyncedAlertIsoRef = useRef<string | null>(null);
   const simSideRef = useRef<StochSide | null>(seriesState.currentSide);
   const isFetchingLiveRef = useRef<boolean>(false);
+  const activeTargetKeyRef = useRef<string>(`${symbol}:${timeframe}`);
+  activeTargetKeyRef.current = `${symbol}:${timeframe}`;
   const onSignalDetectedRef = useRef(onSignalDetected);
   onSignalDetectedRef.current = onSignalDetected;
   const prevRolloverBucketRef = useRef<number | null>(null);
@@ -414,10 +431,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   }, []);
 
   const syncServerMonitorStatus = useCallback(async () => {
+    const targetKey = `${symbol}:${timeframe}`;
     try {
-      const r = await fetch(`/api/monitor/status?symbol=${encodeURIComponent(symbol)}`);
-      if (!r.ok) return;
-      const data = await r.json();
+      const data = await fetchSharedMonitorStatus(symbol);
+      if (activeTargetKeyRef.current !== targetKey) return;
       const rawEnabled = isM15 ? data.m15WprEnabled : data.stochM1Enabled;
       if (typeof rawEnabled === 'boolean') {
         setServerStochEnabled(rawEnabled);
@@ -488,7 +505,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     } catch {
       // Ignore transient polling failures
     }
-  }, [isAlertTimeframe, isM15, symbol]);
+  }, [isAlertTimeframe, isM15, symbol, timeframe]);
 
   useEffect(() => {
     void syncServerMonitorStatus();
@@ -616,11 +633,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       fresh?: boolean;
       showSpinner?: boolean;
     }) => {
+      const targetKey = `${symbol}:${timeframe}`;
       const updateChart = options?.updateChart ?? true;
       const isFresh = Boolean(options?.fresh);
       if (!isFresh && isFetchingLiveRef.current) return;
       isFetchingLiveRef.current = true;
-      const freshParam = isFresh ? '&fresh=1' : '';
       const showSpinner = options?.showSpinner ?? false;
       if (updateChart && (showSpinner || barsRef.current.length === 0)) {
         setIsLoadingLive(true);
@@ -630,16 +647,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       }
 
       try {
-        const res = await fetch(
-          `/api/market/stoch?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(
-            timeframe
-          )}${freshParam}`
-        );
-        if (!res.ok) {
-          const errBody = await res.json().catch(() => ({}));
-          throw new Error(errBody.error || `ดึงข้อมูลกราฟจริง ${timeframe} WPR(14) ไม่สำเร็จ`);
-        }
-        const data = (await res.json()) as LiveStochFeedResponse;
+        const data = await fetchSharedStochFeed(symbol, timeframe, { fresh: isFresh });
+        if (activeTargetKeyRef.current !== targetKey) return;
 
         if (updateChart) {
           setSeriesState((prev) => {
@@ -772,14 +781,24 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             activeLiveSideRef.current = data.serverLastSide;
           }
         }
+
+        if (!isStacked || timeframe === 'M5') {
+          prefetchSymbolsForTimeframes(
+            symbol,
+            isStacked ? ['M15', 'M5', 'M1'] : [timeframe]
+          );
+        }
       } catch (err: any) {
+        if (activeTargetKeyRef.current !== targetKey) return;
         if (updateChart) {
           setLiveError(err?.message || `เชื่อมต่อฟีดกราฟจริง ${timeframe} ไม่สำเร็จ`);
         }
       } finally {
-        isFetchingLiveRef.current = false;
-        if (updateChart) {
-          setIsLoadingLive(false);
+        if (activeTargetKeyRef.current === targetKey) {
+          isFetchingLiveRef.current = false;
+          if (updateChart) {
+            setIsLoadingLive(false);
+          }
         }
       }
     },
@@ -788,6 +807,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       directionFilter,
       emitStochAlert,
       isM15,
+      isStacked,
       serverMonitoredSymbols,
       symbol,
       timeframe,
@@ -797,16 +817,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   fetchLiveStochFnRef.current = fetchLiveStochBars;
 
   const fetchLiveTick = useCallback(async () => {
+    const targetKey = `${symbol}:${timeframe}`;
     try {
-      const res = await fetch(`/api/market/tick?symbol=${encodeURIComponent(symbol)}`);
-      if (!res.ok) return;
-      const tick = (await res.json()) as {
-        symbol: TradingSymbol;
-        price: number;
-        feedProvider?: 'xm_bridge' | 'cfd_ws' | 'yahoo_fallback';
-        marketState: string;
-        fetchedAt: string;
-      };
+      const tick = await fetchSharedMarketTick(symbol);
+      if (activeTargetKeyRef.current !== targetKey) return;
       if (!Number.isFinite(tick.price) || tick.price <= 0) return;
 
       setMarketState((prev) => (prev === tick.marketState ? prev : tick.marketState));
@@ -838,16 +852,19 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         return updateFormingBarWprOnly(prev, tick.price);
       });
     } catch {
-      // Transient tick error; 2s bar polling keeps state synced
+      // Transient tick error; bar sync keeps state synced
     }
-  }, [symbol]);
+  }, [isWebMode, symbol, timeframe]);
 
   useEffect(() => {
     if (feedMode !== 'live') return;
-    void fetchLiveStochBars({ updateChart: true, showSpinner: true });
+    void fetchLiveStochBars({
+      updateChart: true,
+      showSpinner: barsRef.current.length === 0,
+    });
     const barPollId = window.setInterval(() => {
       void fetchLiveStochBars({ updateChart: true, showSpinner: false });
-    }, 2000);
+    }, 6000);
     const tickPollId = window.setInterval(() => {
       void fetchLiveTick();
     }, 2000);
@@ -879,6 +896,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
   const handleDirectionChange = async (nextDir: StochM1DirectionFilter) => {
     setDirectionFilter(nextDir);
+    invalidateSharedMonitorStatusCache();
     try {
       await fetch('/api/monitor/config', {
         method: 'POST',
@@ -893,6 +911,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const handleToggleServerMonitor = async () => {
     const nextEnabled = !serverStochEnabled;
     setTogglingServerMonitor(true);
+    invalidateSharedMonitorStatusCache();
     try {
       const res = await fetch('/api/monitor/config', {
         method: 'POST',
@@ -918,6 +937,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const handleToggleTelegramSender = async () => {
     const next = !serverTelegramSenderEnabled;
     setTogglingTelegramSender(true);
+    invalidateSharedMonitorStatusCache();
     try {
       const res = await fetch('/api/monitor/config', {
         method: 'POST',
@@ -1554,22 +1574,57 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     setLiveError(null);
     simPlanRef.current = null;
     setSimTickStep(0);
-    setFeedProvider(null);
-    setBrokerSymbolLabel('');
     setLatestAlertBanner(null);
+    isFetchingLiveRef.current = false;
+    prevRolloverBucketRef.current = null;
     lastKnownClosedIsoRef.current = undefined;
     activeLiveSideRef.current = null;
     lastClientSyncedAlertIsoRef.current = null;
     alertedSimBarsRef.current.clear();
-    const initSeries = generateInitialStochM1Series(
-      symbol,
-      360,
-      timeframe,
-      simM30TrendRef.current
-    );
-    simSideRef.current = initSeries.currentSide;
-    setSeriesState(initSeries);
-  }, [symbol, timeframe]);
+
+    if (feedMode === 'live') {
+      const cached = getCachedStochFeed(symbol, timeframe);
+      if (cached && cached.bars.length > 0) {
+        setSeriesState({
+          bars: cached.bars,
+          currentSide: cached.currentSide,
+          latestStochK: cached.latestStochK,
+          latestClosedStochK: cached.latestClosedStochK,
+          lastSwitchInfo: cached.lastSwitchInfo,
+        });
+        setMarketState(cached.marketState || '');
+        setFeedProvider(cached.feedProvider ?? null);
+        setBrokerSymbolLabel(cached.brokerSymbol ?? '');
+        setServerLastSide(isAlertTimeframe ? cached.serverLastSide ?? null : null);
+        setServerLastAlertBarIso(
+          isAlertTimeframe ? cached.serverLastAlertBarIso ?? null : null
+        );
+        setIsLoadingLive(false);
+      } else {
+        setFeedProvider(null);
+        setBrokerSymbolLabel('');
+        setServerLastSide(null);
+        setServerLastAlertBarIso(null);
+        setSeriesState({
+          bars: [],
+          currentSide: null,
+          latestStochK: null,
+          latestClosedStochK: null,
+          lastSwitchInfo: null,
+        });
+        setIsLoadingLive(true);
+      }
+    } else {
+      const initSeries = generateInitialStochM1Series(
+        symbol,
+        360,
+        timeframe,
+        simM30TrendRef.current
+      );
+      simSideRef.current = initSeries.currentSide;
+      setSeriesState(initSeries);
+    }
+  }, [feedMode, isAlertTimeframe, symbol, timeframe]);
 
   useEffect(() => {
     const container = chartScrollRef.current;
@@ -1602,7 +1657,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     });
 
     return () => window.cancelAnimationFrame(rafId);
-  }, [feedMode, isWebMode, visibleBars.length, viewportW, syncVisibleViewportWindow]);
+  }, [feedMode, isWebMode, visibleBars.length, viewportW, symbol, timeframe, syncVisibleViewportWindow]);
 
   const handleJumpToLatest = useCallback(() => {
     const el = chartScrollRef.current;
@@ -2359,6 +2414,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         {/* Dual-Pane Candlestick + Stoch(15,3,3) SVG + Pinned Draggable Right Price Axis */}
         <div className="flex w-full items-stretch">
           <div className="relative flex-1 min-w-0">
+            {visibleBars.length === 0 && feedMode === 'live' && isLoadingLive && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                <span className="inline-flex items-center gap-2 rounded-xl border border-slate-700/80 bg-[#0d1629]/90 px-3.5 py-2 text-xs font-medium text-slate-200 shadow-sm">
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-400" />
+                  กำลังโหลดกราฟ {symbol} {timeframe}...
+                </span>
+              </div>
+            )}
             {isPannedLeft && (
               <button
                 type="button"
