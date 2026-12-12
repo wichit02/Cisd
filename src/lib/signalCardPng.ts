@@ -288,25 +288,13 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
         ? params.cisdLevel.toFixed(2)
         : '-';
     valueText = `ราคาปิด: ${priceText}  |  CISD: ${cisdText}`;
-  } else if (tfLabel === 'M1') {
-    headerText = `${prefix}${
-      isSell ? 'M1 SELL · CISD M30 + WPR < 50' : 'M1 BUY · CISD M30 + WPR > 50'
-    }  ·  ${sym}`;
-    conditionText = isSell
-      ? 'เงื่อนไข (M1): CISD M30 ขาลง + เด้ง > 80 ย้อนปิด < 50'
-      : 'เงื่อนไข (M1): CISD M30 ขาขึ้น + ย่อ < 20 ย้อนปิด > 50';
-    const wprText =
-      typeof params.stochK === 'number' && Number.isFinite(params.stochK)
-        ? params.stochK.toFixed(2)
-        : '-';
-    valueText = `ค่า WPR(14): ${wprText}`;
   } else {
-    headerText = `${prefix}${
-      isSell ? 'M5 SELL · CISD M30 + WPR' : 'M5 BUY · CISD M30 + WPR'
+    headerText = `${prefix}${tfLabel} WPR(14) ${
+      isSell ? 'SELL (> 80)' : 'BUY (< 20)'
     }  ·  ${sym}`;
     conditionText = isSell
-      ? 'เงื่อนไข (M5): CISD M30 ขาลง + WPR(14) > -20 (โซน 80)'
-      : 'เงื่อนไข (M5): CISD M30 ขาขึ้น + WPR(14) < -80 (โซน 20)';
+      ? `เงื่อนไข (${tfLabel}): WPR(14) ปิดสูงกว่า 80 (-20)`
+      : `เงื่อนไข (${tfLabel}): WPR(14) ปิดต่ำกว่า 20 (-80)`;
     const wprText =
       typeof params.stochK === 'number' && Number.isFinite(params.stochK)
         ? params.stochK.toFixed(2)

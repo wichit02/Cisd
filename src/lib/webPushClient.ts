@@ -229,36 +229,22 @@ export async function dispatchMobileSignalNotification(params: {
     let url = '/';
 
     if (params.strategy === 'STOCH') {
-      const tf = String(params.timeframe || 'M5').toUpperCase();
+      const tf = String(params.timeframe || 'M5').toUpperCase() === 'M15' ? 'M15' : 'M5';
       const wprText =
         typeof params.stochK === 'number' && Number.isFinite(params.stochK)
           ? params.stochK.toFixed(2)
           : '-';
-      if (tf === 'M1') {
-        title = `${modePrefix}${
-          params.signal === 'SELL'
-            ? '🔴 M1 SELL · CISD M30 + WPR < 50'
-            : '🟢 M1 BUY · CISD M30 + WPR > 50'
-        } · ${params.symbol}`;
-        body = `${params.symbol} M1: ${
-          params.signal === 'BUY'
-            ? 'CISD M30 ขาขึ้น + ย่อ < 20 ย้อนปิด > 50'
-            : 'CISD M30 ขาลง + เด้ง > 80 ย้อนปิด < 50'
-        } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
-        url = `/?tab=t01&symbol=${encodeURIComponent(params.symbol)}`;
-      } else {
-        title = `${modePrefix}${
-          params.signal === 'SELL'
-            ? '🔴 M5 SELL · CISD M30 + WPR'
-            : '🟢 M5 BUY · CISD M30 + WPR'
-        } · ${params.symbol}`;
-        body = `${params.symbol} M5: ${
-          params.signal === 'BUY'
-            ? 'CISD M30 ขาขึ้น + WPR(14) ย่อต่ำกว่า 20 (-80)'
-            : 'CISD M30 ขาลง + WPR(14) เด้งสูงกว่า 80 (-20)'
-        } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
-        url = `/?tab=m5&symbol=${encodeURIComponent(params.symbol)}`;
-      }
+      title = `${modePrefix}${
+        params.signal === 'SELL'
+          ? `🔴 ${tf} WPR(14) SELL (> 80)`
+          : `🟢 ${tf} WPR(14) BUY (< 20)`
+      } · ${params.symbol}`;
+      body = `${params.symbol} ${tf}: ${
+        params.signal === 'BUY'
+          ? 'WPR(14) ปิดต่ำกว่า 20 (-80)'
+          : 'WPR(14) ปิดสูงกว่า 80 (-20)'
+      } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
+      url = `/?tab=${tf.toLowerCase()}&symbol=${encodeURIComponent(params.symbol)}`;
     } else if (params.strategy === 'CISD') {
       title = `${modePrefix}${params.signal === 'SELL' ? '🔴' : '🟢'} ${params.timeframe} CISD ${params.signal} · ${params.symbol}`;
       body = `${params.symbol} ${params.timeframe}: ${
