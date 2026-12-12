@@ -5145,6 +5145,91 @@ async function startServer() {
     }
   });
 
+  app.get('/api/market/wpr-status', async (req, res) => {
+    const rawSymbol = String(req.query.symbol || 'US100').toUpperCase();
+    if (!(rawSymbol in YAHOO_SYMBOL_MAP)) {
+      res.status(400).json({ error: 'ไม่รองรับสินทรัพย์นี้' });
+      return;
+    }
+    const sym = rawSymbol as TradingSymbol;
+    const alertsAllowedForSymbol =
+      ALLOWED_ALERT_SYMBOLS.includes(sym) &&
+      sanitizeAlertSymbols(persisted.symbols).includes(sym);
+
+    const timeframes = await Promise.all(
+      STOCH_CHART_TIMEFRAMES.map(async (tf) => {
+        try {
+          const feed = await getLiveStochM1Feed(sym, false, tf);
+          const bars = feed.bars;
+          const latestBar = bars[bars.length - 1];
+          const closedBar = bars.length >= 2 ? bars[bars.length - 2] : latestBar;
+
+          let status: 'UP' | 'DOWN' | 'NEUTRAL' = 'NEUTRAL';
+          const startIdx = bars.length >= 2 ? bars.length - 2 : 0;
+          for (let i = startIdx; i >= 0; i--) {
+            const b = bars[i];
+            if (typeof b.ma20 !== 'number' || !Number.isFinite(b.ma20)) continue;
+            if (b.close > b.ma20) {
+              status = 'UP';
+              break;
+            }
+            if (b.close < b.ma20) {
+              status = 'DOWN';
+              break;
+            }
+          }
+
+          const isAlertTf = tf === 'M5' || tf === 'M15';
+          const alertsEnabled =
+            alertsAllowedForSymbol &&
+            isAlertTf &&
+            (tf === 'M5' ? persisted.stochM1Enabled : persisted.m15WprEnabled);
+
+          return {
+            timeframe: tf,
+            ok: true,
+            status,
+            currentPrice: latestBar?.close ?? closedBar?.close ?? 0,
+            closedClose: closedBar?.close ?? null,
+            ma20: closedBar?.ma20 ?? latestBar?.ma20 ?? null,
+            wpr14: latestBar?.stochK ?? feed.latestStochK ?? null,
+            closedWpr14: closedBar?.stochK ?? feed.latestClosedStochK ?? null,
+            wprSide: isAlertTf ? feed.serverLastSide ?? feed.currentSide : feed.currentSide,
+            lastSwitchInfo: isAlertTf ? feed.lastSwitchInfo : null,
+            alertsEnabled,
+            marketState: feed.marketState,
+            feedProvider: feed.feedProvider,
+            fetchedAt: feed.fetchedAt,
+          };
+        } catch (err: any) {
+          return {
+            timeframe: tf,
+            ok: false,
+            status: 'NEUTRAL' as const,
+            currentPrice: 0,
+            closedClose: null,
+            ma20: null,
+            wpr14: null,
+            closedWpr14: null,
+            wprSide: null,
+            lastSwitchInfo: null,
+            alertsEnabled: false,
+            marketState: 'UNAVAILABLE',
+            fetchedAt: new Date().toISOString(),
+            error: err?.message || `โหลด ${tf} ไม่สำเร็จ`,
+          };
+        }
+      })
+    );
+
+    res.json({
+      symbol: sym,
+      alertsAllowedForSymbol,
+      timeframes,
+      fetchedAt: new Date().toISOString(),
+    });
+  });
+
   app.get('/api/market/cisd-status', async (req, res) => {
     const rawSymbol = String(req.query.symbol || 'US100').toUpperCase();
     if (!(rawSymbol in YAHOO_SYMBOL_MAP)) {

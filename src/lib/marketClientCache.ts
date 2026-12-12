@@ -273,3 +273,127 @@ export async function fetchSharedMonitorStatus(
 export function invalidateSharedMonitorStatusCache(): void {
   statusMemoryCache.clear();
 }
+
+export interface WprTimeframeStatusItem {
+  timeframe: StochTimeframe;
+  ok: boolean;
+  status: 'UP' | 'DOWN' | 'NEUTRAL';
+  currentPrice: number;
+  closedClose: number | null;
+  ma20: number | null;
+  wpr14: number | null;
+  closedWpr14: number | null;
+  wprSide: StochSide | null;
+  lastSwitchInfo: LastStochSwitchInfo | null;
+  alertsEnabled: boolean;
+  marketState: string;
+  feedProvider?: 'xm_bridge' | 'cfd_ws' | 'yahoo_fallback';
+  fetchedAt: string;
+  error?: string;
+}
+
+export interface WprMultiTimeframeStatusResponse {
+  symbol: TradingSymbol;
+  alertsAllowedForSymbol: boolean;
+  timeframes: WprTimeframeStatusItem[];
+  fetchedAt: string;
+}
+
+const WPR_STATUS_SESSION_PREFIX = 'nbg-wpr-status-v1:';
+const wprStatusMemoryCache = new Map<
+  TradingSymbol,
+  { data: WprMultiTimeframeStatusResponse; cachedAtMs: number }
+>();
+const inFlightWprStatus = new Map<
+  TradingSymbol,
+  Promise<WprMultiTimeframeStatusResponse>
+>();
+
+export function getCachedWprStatus(
+  symbol: TradingSymbol
+): WprMultiTimeframeStatusResponse | null {
+  const mem = wprStatusMemoryCache.get(symbol);
+  if (mem) return mem.data;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(WPR_STATUS_SESSION_PREFIX + symbol);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      data?: WprMultiTimeframeStatusResponse;
+      cachedAtMs?: number;
+    };
+    if (!parsed?.data || !Array.isArray(parsed.data.timeframes)) return null;
+    if (
+      typeof parsed.cachedAtMs === 'number' &&
+      Date.now() - parsed.cachedAtMs > 6 * 3600 * 1000
+    ) {
+      return null;
+    }
+    wprStatusMemoryCache.set(symbol, { data: parsed.data, cachedAtMs: 0 });
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSharedWprStatus(
+  symbol: TradingSymbol,
+  force = false
+): Promise<WprMultiTimeframeStatusResponse> {
+  if (!force) {
+    const mem = wprStatusMemoryCache.get(symbol);
+    if (mem && mem.cachedAtMs > 0 && Date.now() - mem.cachedAtMs < 1500) {
+      return mem.data;
+    }
+  }
+
+  const existing = inFlightWprStatus.get(symbol);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    const res = await fetch(
+      `/api/market/wpr-status?symbol=${encodeURIComponent(symbol)}`
+    );
+    if (!res.ok) {
+      throw new Error('ดึงสถานะ H4 – M1 ไม่สำเร็จ');
+    }
+    const data = (await res.json()) as WprMultiTimeframeStatusResponse;
+    wprStatusMemoryCache.set(symbol, { data, cachedAtMs: Date.now() });
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem(
+          WPR_STATUS_SESSION_PREFIX + symbol,
+          JSON.stringify({ cachedAtMs: Date.now(), data })
+        );
+      } catch {
+        // Ignore quota errors
+      }
+    }
+    return data;
+  })().finally(() => {
+    inFlightWprStatus.delete(symbol);
+  });
+
+  inFlightWprStatus.set(symbol, promise);
+  return promise;
+}
+
+export function prefetchWprStatusForOthers(activeSymbol: TradingSymbol): void {
+  if (typeof window === 'undefined') return;
+  const others = ALL_TRADING_SYMBOLS.filter((s) => s !== activeSymbol);
+  window.setTimeout(() => {
+    void (async () => {
+      for (const sym of others) {
+        const mem = wprStatusMemoryCache.get(sym);
+        if (!mem || mem.cachedAtMs === 0 || Date.now() - mem.cachedAtMs > 12000) {
+          try {
+            await fetchSharedWprStatus(sym);
+          } catch {
+            // Best-effort prefetch
+          }
+        }
+      }
+    })();
+  }, 150);
+}
+
