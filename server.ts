@@ -278,6 +278,7 @@ interface PersistedServerState {
   m30CisdPullbackMigratedV10?: boolean;
   m1AlertMigratedV11?: boolean;
   wpr8020M5M15MigratedV12?: boolean;
+  us100XauOnlyV13?: boolean;
   stochM1Enabled: boolean;
   m15WprEnabled: boolean;
   m1AlertEnabled: boolean;
@@ -322,7 +323,23 @@ const YAHOO_SYMBOL_MAP: Record<
 };
 
 const ALL_SYMBOLS: TradingSymbol[] = ['US100', 'BTCUSD', 'XAUUSD'];
+const ALLOWED_ALERT_SYMBOLS: readonly TradingSymbol[] = ['US100', 'XAUUSD'];
 const DEFAULT_ALERT_SYMBOLS: TradingSymbol[] = ['US100', 'XAUUSD'];
+
+function sanitizeAlertSymbols(raw: unknown): TradingSymbol[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_ALERT_SYMBOLS];
+  const valid = Array.from(
+    new Set(
+      raw
+        .map((s) => String(s).toUpperCase())
+        .filter((s): s is TradingSymbol =>
+          ALLOWED_ALERT_SYMBOLS.includes(s as TradingSymbol)
+        )
+    )
+  );
+  return valid.length > 0 ? valid : [...DEFAULT_ALERT_SYMBOLS];
+}
+
 const STATE_DIR = path.resolve(__dirname, '.data');
 const STATE_FILE = path.join(STATE_DIR, 'ao-server-state.json');
 
@@ -526,14 +543,9 @@ function loadPersistedState(): PersistedServerState {
         }
       }
 
-      const parsedValidSymbols = Array.isArray(parsed.symbols)
-        ? parsed.symbols
-            .map((s) => String(s).toUpperCase())
-            .filter((s): s is TradingSymbol => s in YAHOO_SYMBOL_MAP)
-        : [];
       const symbols: TradingSymbol[] =
-        parsed.us100XauAlertDefaultedV9 === true && parsedValidSymbols.length > 0
-          ? parsedValidSymbols
+        parsed.us100XauOnlyV13 === true
+          ? sanitizeAlertSymbols(parsed.symbols)
           : [...DEFAULT_ALERT_SYMBOLS];
 
       const rawStochDir = String(parsed.stochM1Direction || '');
@@ -560,6 +572,7 @@ function loadPersistedState(): PersistedServerState {
         m30CisdPullbackMigratedV10: true,
         m1AlertMigratedV11: true,
         wpr8020M5M15MigratedV12: true,
+        us100XauOnlyV13: true,
         stochM1Enabled:
           parsed.wpr8020M5M15MigratedV12 === true && typeof parsed.stochM1Enabled === 'boolean'
             ? parsed.stochM1Enabled
@@ -665,7 +678,8 @@ function loadPersistedState(): PersistedServerState {
         parsed.us100XauAlertDefaultedV9 !== true ||
         parsed.m30CisdPullbackMigratedV10 !== true ||
         parsed.m1AlertMigratedV11 !== true ||
-        parsed.wpr8020M5M15MigratedV12 !== true
+        parsed.wpr8020M5M15MigratedV12 !== true ||
+        parsed.us100XauOnlyV13 !== true
       ) {
         savePersistedState(migratedState);
       }
@@ -696,6 +710,7 @@ function loadPersistedState(): PersistedServerState {
     m30CisdPullbackMigratedV10: true,
     m1AlertMigratedV11: true,
     wpr8020M5M15MigratedV12: true,
+    us100XauOnlyV13: true,
     stochM1Enabled: true,
     m15WprEnabled: true,
     m1AlertEnabled: false,
@@ -4354,8 +4369,7 @@ async function runBackgroundMonitorCycle() {
   ) {
     return;
   }
-  const activeSymbols =
-    persisted.symbols.length > 0 ? persisted.symbols : DEFAULT_ALERT_SYMBOLS;
+  const activeSymbols = sanitizeAlertSymbols(persisted.symbols);
   // Wait briefly on cold boot for real-time TradingView CFD streams so Yahoo futures fallback does not seed mismatched bars
   const waitingForColdStream = activeSymbols.some(
     (s) =>
@@ -5393,15 +5407,13 @@ async function startServer() {
       }
     }
     if (Array.isArray(body.symbols)) {
-      const valid: TradingSymbol[] = (body.symbols as unknown[])
-        .map((s) => String(s).toUpperCase())
-        .filter((s): s is TradingSymbol => s in YAHOO_SYMBOL_MAP);
-      if (valid.length > 0) {
-        persisted.symbols = Array.from(new Set<TradingSymbol>(valid));
-        persisted.multiAssetDefaultedV3 = true;
-        persisted.us100AlertOnlyV4 = true;
-        persisted.us100XauAlertDefaultedV9 = true;
-      }
+      persisted.symbols = sanitizeAlertSymbols(body.symbols);
+      persisted.multiAssetDefaultedV3 = true;
+      persisted.us100AlertOnlyV4 = true;
+      persisted.us100XauAlertDefaultedV9 = true;
+      persisted.us100XauOnlyV13 = true;
+    } else {
+      persisted.symbols = sanitizeAlertSymbols(persisted.symbols);
     }
     if (typeof body.ntfyTopic === 'string') {
       persisted.ntfyTopic = body.ntfyTopic.trim();
@@ -5592,8 +5604,7 @@ async function startServer() {
     persisted.telegramChatId = chatId;
     syncPersistence();
 
-    const activeSymbols =
-      persisted.symbols.length > 0 ? persisted.symbols : DEFAULT_ALERT_SYMBOLS;
+    const activeSymbols = sanitizeAlertSymbols(persisted.symbols);
     const sampleSym = activeSymbols[0] || 'US100';
     const sampleIso = new Date().toISOString();
 
@@ -5658,7 +5669,11 @@ async function startServer() {
     const mode = body.mode === 'live' ? 'live' : 'sim';
     const timestampIso = String(body.timestampIso || new Date().toISOString());
 
-    // Alerts are restricted strictly to WPR(14) on M5 and M15 only (CISD / AO / H4 / H1 / M30 / M1 disabled)
+    // Alerts are restricted strictly to WPR(14) on M5 and M15, and US100 & XAUUSD only
+    if (!ALLOWED_ALERT_SYMBOLS.includes(symKey)) {
+      res.json({ ok: false, skipped: true, reason: 'symbol_alerts_disabled' });
+      return;
+    }
     if (strategy !== 'STOCH' || (timeframe !== 'M5' && timeframe !== 'M15')) {
       res.json({
         ok: false,
@@ -5680,8 +5695,7 @@ async function startServer() {
         : '';
 
     if (mode === 'live') {
-      const monitored =
-        persisted.symbols.length > 0 ? persisted.symbols : DEFAULT_ALERT_SYMBOLS;
+      const monitored = sanitizeAlertSymbols(persisted.symbols);
       if (!monitored.includes(symKey)) {
         res.json({ ok: false, skipped: true, reason: 'symbol_alerts_disabled' });
         return;
