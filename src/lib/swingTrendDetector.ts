@@ -220,20 +220,21 @@ export function detectSwingTrendStructure(
         }
       } else if (targetHigh !== null && i > targetHigh.index && bar.close > targetHigh.level) {
         // Continuation BOS: Low won targetHigh!
-        const directIdx = findLowestWickIndex(targetHigh.index + 1, i - 1);
-        const directIsRealPullback =
+        const tHigh = targetHigh;
+        const directIdx: number | null = findLowestWickIndex(tHigh.index + 1, i - 1);
+        const directIsRealPullback: boolean =
           directIdx !== null &&
           directIdx > protectedLow.originIndex &&
-          (bars[directIdx].low < bars[targetHigh.index].low ||
+          (bars[directIdx].low < bars[tHigh.index].low ||
             (directIdx >= 1 && bars[directIdx].low < bars[directIdx - 1].low));
 
-        let chosenIdx = directIsRealPullback ? directIdx : null;
-        if (chosenIdx === null && targetHigh.legStartIndex < targetHigh.index) {
-          const legIdx = findLowestWickIndex(targetHigh.legStartIndex + 1, i - 1);
+        let chosenIdx: number | null = directIsRealPullback ? directIdx : null;
+        if (chosenIdx === null && tHigh.legStartIndex < tHigh.index) {
+          const legIdx: number | null = findLowestWickIndex(tHigh.legStartIndex + 1, i - 1);
           if (
             legIdx !== null &&
             legIdx > protectedLow.originIndex &&
-            (bars[legIdx].low < bars[targetHigh.legStartIndex].low ||
+            (bars[legIdx].low < bars[tHigh.legStartIndex].low ||
               (legIdx >= 1 && bars[legIdx].low < bars[legIdx - 1].low))
           ) {
             chosenIdx = legIdx;
@@ -294,20 +295,21 @@ export function detectSwingTrendStructure(
         }
       } else if (targetLow !== null && i > targetLow.index && bar.close < targetLow.level) {
         // Continuation BOS: High won targetLow!
-        const directIdx = findHighestWickIndex(targetLow.index + 1, i - 1);
-        const directIsRealBounce =
+        const tLow = targetLow;
+        const directIdx: number | null = findHighestWickIndex(tLow.index + 1, i - 1);
+        const directIsRealBounce: boolean =
           directIdx !== null &&
           directIdx > protectedHigh.originIndex &&
-          (bars[directIdx].high > bars[targetLow.index].high ||
+          (bars[directIdx].high > bars[tLow.index].high ||
             (directIdx >= 1 && bars[directIdx].high > bars[directIdx - 1].high));
 
-        let chosenIdx = directIsRealBounce ? directIdx : null;
-        if (chosenIdx === null && targetLow.legStartIndex < targetLow.index) {
-          const legIdx = findHighestWickIndex(targetLow.legStartIndex + 1, i - 1);
+        let chosenIdx: number | null = directIsRealBounce ? directIdx : null;
+        if (chosenIdx === null && tLow.legStartIndex < tLow.index) {
+          const legIdx: number | null = findHighestWickIndex(tLow.legStartIndex + 1, i - 1);
           if (
             legIdx !== null &&
             legIdx > protectedHigh.originIndex &&
-            (bars[legIdx].high > bars[targetLow.legStartIndex].high ||
+            (bars[legIdx].high > bars[tLow.legStartIndex].high ||
               (legIdx >= 1 && bars[legIdx].high > bars[legIdx - 1].high))
           ) {
             chosenIdx = legIdx;
