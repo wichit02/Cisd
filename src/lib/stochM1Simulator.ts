@@ -12,8 +12,7 @@ import {
 } from './stochDetector';
 
 function signalModeForTf(timeframe: StochTimeframe): StochSignalMode {
-  if (timeframe === 'M1') return 'wpr_m1_m30_50_cross';
-  if (timeframe === 'M5') return 'wpr_m30_pullback';
+  if (timeframe === 'M5' || timeframe === 'M15') return 'wpr_80_20_flip';
   return 'wpr_50_cross';
 }
 
@@ -308,7 +307,44 @@ export function appendNextStochM1Bar(
   const sigMode = signalModeForTf(timeframe);
 
   if (forceTarget) {
-    if (sigMode === 'wpr_m30_pullback') {
+    if (sigMode === 'wpr_80_20_flip') {
+      const wantSignal = forceTarget === 'ABOVE_50' ? 'BUY' : 'SELL';
+      let check = detectStochOnBars(rawBars, {
+        excludeLastBar: false,
+        signalMode: sigMode,
+      });
+
+      // If currently on the same side, push to opposite extreme first so the new side flip is allowed
+      if (check.currentSide === forceTarget) {
+        const oppDir = forceTarget === 'ABOVE_50' ? 1 : -1;
+        for (let step = 0; step < 26; step++) {
+          const lastClose = rawBars[rawBars.length - 1].close;
+          pushClosedBar(lastClose, lastClose + oppDir * barStep * 2.4);
+          check = detectStochOnBars(rawBars, {
+            excludeLastBar: false,
+            signalMode: sigMode,
+          });
+          if (check.currentSide !== forceTarget) {
+            break;
+          }
+        }
+      }
+
+      // Now drive into target extreme (< -80 for BUY / > -20 for SELL)
+      const targetDir = wantSignal === 'BUY' ? -1 : 1;
+      for (let step = 0; step < 26; step++) {
+        const lastClose = rawBars[rawBars.length - 1].close;
+        pushClosedBar(lastClose, lastClose + targetDir * barStep * 2.4);
+        check = detectStochOnBars(rawBars, {
+          excludeLastBar: false,
+          signalMode: sigMode,
+        });
+        const lastBar = check.bars[check.bars.length - 1];
+        if (lastBar?.stochSignal === wantSignal) {
+          break;
+        }
+      }
+    } else if (sigMode === 'wpr_m30_pullback') {
       const wantSignal = forceTarget === 'ABOVE_50' ? 'BUY' : 'SELL';
       const targetBias: M30CisdBias = wantSignal;
       let check = detectStochOnBars(rawBars, {

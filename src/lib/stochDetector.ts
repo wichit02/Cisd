@@ -32,7 +32,8 @@ export type StochSignalMode =
   | 'wpr_50_cross'
   | 'wpr_extreme_ma20'
   | 'wpr_m30_pullback'
-  | 'wpr_m1_m30_50_cross';
+  | 'wpr_m1_m30_50_cross'
+  | 'wpr_80_20_flip';
 export type M30CisdBias = 'BUY' | 'SELL' | null;
 
 export interface StochRawOhlcBar {
@@ -252,6 +253,37 @@ export function stepWprM1M30PullbackBar(
 }
 
 /**
+ * Pure WPR(14) 80 / 20 Flip State Machine (M5 & M15):
+ * - Fires SELL ONCE when closed bar WPR > -20 (> 80 on 0..100 scale) if previous alerted side was not 'BELOW_50' (80 side).
+ * - Fires BUY ONCE when closed bar WPR < -80 (< 20 on 0..100 scale) if previous alerted side was not 'ABOVE_50' (20 side).
+ * - Stays locked on that side until a closed bar hits the opposite extreme (> -20 vs < -80), preventing duplicate same-side alerts.
+ */
+export function stepWpr8020FlipBar(
+  prevSide: StochSide | null,
+  stochK: number | null
+): { nextSide: StochSide | null; firedSignal: StochSignalType | null } {
+  if (stochK === null || !Number.isFinite(stochK)) {
+    return { nextSide: prevSide, firedSignal: null };
+  }
+
+  if (stochK > WPR_UPPER_LEVEL) {
+    if (prevSide !== 'BELOW_50') {
+      return { nextSide: 'BELOW_50', firedSignal: 'SELL' };
+    }
+    return { nextSide: prevSide, firedSignal: null };
+  }
+
+  if (stochK < WPR_LOWER_LEVEL) {
+    if (prevSide !== 'ABOVE_50') {
+      return { nextSide: 'ABOVE_50', firedSignal: 'BUY' };
+    }
+    return { nextSide: prevSide, firedSignal: null };
+  }
+
+  return { nextSide: prevSide, firedSignal: null };
+}
+
+/**
  * Legacy M5 WPR(14) + SMA(20) Closed-Bar Alert State Machine (kept for unit compatibility).
  */
 export function stepWprMa20AlertBar(
@@ -416,7 +448,33 @@ export function detectStochOnBars(
     let stochSignal: StochSignalType | null = null;
 
     if (!isOpenFormingBar && wprVal !== null) {
-      if (signalMode === 'wpr_m30_pullback' || signalMode === 'wpr_m1_m30_50_cross') {
+      if (signalMode === 'wpr_80_20_flip') {
+        const stepped = stepWpr8020FlipBar(currentSide, wprVal);
+        currentSide = stepped.nextSide;
+        if (stepped.firedSignal === 'BUY') {
+          stochSwitchSide = 'ABOVE_50';
+          stochSignal = 'BUY';
+          lastSwitchInfo = {
+            side: 'ABOVE_50',
+            signal: 'BUY',
+            stochK: wprVal,
+            price: bar.close,
+            timeLabel: bar.timeLabel,
+            timestampIso: bar.timestampIso,
+          };
+        } else if (stepped.firedSignal === 'SELL') {
+          stochSwitchSide = 'BELOW_50';
+          stochSignal = 'SELL';
+          lastSwitchInfo = {
+            side: 'BELOW_50',
+            signal: 'SELL',
+            stochK: wprVal,
+            price: bar.close,
+            timeLabel: bar.timeLabel,
+            timestampIso: bar.timestampIso,
+          };
+        }
+      } else if (signalMode === 'wpr_m30_pullback' || signalMode === 'wpr_m1_m30_50_cross') {
         const stepped =
           signalMode === 'wpr_m1_m30_50_cross'
             ? stepWprM1M30PullbackBar(pullbackState, {
@@ -540,7 +598,8 @@ export function detectStochOnBars(
   const latestClosedBar = bars.length >= 2 ? bars[bars.length - 2] : latestBar;
 
   if (
-    (signalMode === 'wpr_m30_pullback' ||
+    (signalMode === 'wpr_80_20_flip' ||
+      signalMode === 'wpr_m30_pullback' ||
       signalMode === 'wpr_m1_m30_50_cross' ||
       signalMode === 'wpr_extreme_ma20') &&
     currentSide === null &&
