@@ -67,7 +67,7 @@ const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
   { id: 'm15', label: 'M15' },
   { id: 'm5', label: 'M5' },
   { id: 'm1', label: 'M1' },
-  { id: 'mtf', label: 'H4/M30' },
+  { id: 'mtf', label: 'สถานะ H4–M1' },
   { id: 'mql5', label: 'MQL5' },
   { id: 'android', label: 'มือถือ' },
   { id: 'telegram', label: 'Telegram' },
@@ -83,7 +83,7 @@ const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
   m15: 'กราฟ Timeframe M15 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง',
   m5: 'กราฟ Timeframe M5 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง',
   m1: 'กราฟ Timeframe M1 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
-  mtf: 'สรุปสถานะล่าสุดของ CISD H4 และ M30 (ดูแนวโน้มอย่างเดียว ปิดแจ้งเตือน CISD แล้ว)',
+  mtf: 'สรุปสถานะระบบปัจจุบัน H4 – M1 ตามปิดแท่งเทียบ MA(20) และค่า WPR(14) (แจ้งเตือนเฉพาะ M5 & M15 สำหรับ US100 กับ ทอง)',
   mql5: 'ปรับแต่งเงื่อนไขและดาวน์โหลดโค้ด MQL5 พร้อมใช้งานใน MetaTrader 5',
   android: 'คู่มือตั้งค่า MetaTrader 5 บน Android และดาวน์โหลดไฟล์เสียงแจ้งเตือนความยาว 10 วินาที',
   telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ WPR(14) > 80 / < 20 บน M5 และ M15 อัตโนมัติ',
@@ -540,7 +540,7 @@ export default function App() {
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
-                      สถานะ H4/M30
+                      สถานะ H4–M1
                     </button>
                   </div>
                 </div>
@@ -699,11 +699,10 @@ export default function App() {
 
           {activeSection === 'mtf' && (
             <MultiTimeframeStatusWindow
-              key={`mtf-${selectedSymbol}`}
               symbol={selectedSymbol}
-              selectedTimeframe="M30"
+              selectedTimeframe="M5"
               onSelectTimeframeForChart={(tf) => {
-                setActiveSection(tf === 'H4' ? 'h4' : 'm30');
+                setActiveSection(tf.toLowerCase() as ActiveSection);
               }}
               isWebMode={isWebMode}
             />

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -10,26 +10,17 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { SYMBOL_SPECS, type TradingSymbol } from '../lib/aoSimulator';
-import { type CisdTimeframe, type LastCisdSignalInfo } from '../lib/cisdDetector';
-import { generateInitialCisdSeries } from '../lib/m15CisdSimulator';
+import type { StochTimeframe } from '../lib/stochDetector';
+import { generateInitialStochM1Series } from '../lib/stochM1Simulator';
+import {
+  fetchSharedWprStatus,
+  getCachedWprStatus,
+  prefetchWprStatusForOthers,
+  type WprTimeframeStatusItem,
+} from '../lib/marketClientCache';
 import nbgLogoImg from '../assets/images/nbg_brand_logo_1796057062348.jpg';
 
-export type StatusChartTimeframe = 'H4' | 'M30';
-
-export interface TimeframeStatusItem {
-  timeframe: StatusChartTimeframe;
-  strategy: 'CISD';
-  ok: boolean;
-  status: 'UP' | 'DOWN' | 'NEUTRAL';
-  cisdSignal?: 'BUY' | 'SELL' | null;
-  lastSignalInfo?: LastCisdSignalInfo | null;
-  currentPrice: number;
-  latestBearCisdLevel?: number | null;
-  latestBullCisdLevel?: number | null;
-  marketState: string;
-  fetchedAt: string;
-  error?: string;
-}
+export type StatusChartTimeframe = StochTimeframe;
 
 interface MultiTimeframeStatusWindowProps {
   symbol?: TradingSymbol;
@@ -38,119 +29,114 @@ interface MultiTimeframeStatusWindowProps {
   isWebMode?: boolean;
 }
 
-const STATUS_TIMEFRAMES: StatusChartTimeframe[] = ['H4', 'M30'];
+const STATUS_TIMEFRAMES: StatusChartTimeframe[] = ['H4', 'H1', 'M30', 'M15', 'M5', 'M1'];
+
+const TF_LABEL_TH: Record<StatusChartTimeframe, string> = {
+  H4: '4 ชั่วโมง · WPR(14) + MA(20)',
+  H1: '1 ชั่วโมง · WPR(14) + MA(20)',
+  M30: '30 นาที · WPR(14) + MA(20)',
+  M15: '15 นาที · WPR(14) 80/20',
+  M5: '5 นาที · WPR(14) 80/20',
+  M1: '1 นาที · WPR(14) + MA(20)',
+};
 
 export const MultiTimeframeStatusWindow: React.FC<
   MultiTimeframeStatusWindowProps
 > = ({ symbol = 'US100', selectedTimeframe, onSelectTimeframeForChart, isWebMode = false }) => {
   const spec = SYMBOL_SPECS[symbol];
+  const isAlertSymbol = symbol === 'US100' || symbol === 'XAUUSD';
+  const activeSymbolRef = useRef<TradingSymbol>(symbol);
+  activeSymbolRef.current = symbol;
 
   const [mode, setMode] = useState<'live' | 'sim'>('live');
-  const [items, setItems] = useState<TimeframeStatusItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [items, setItems] = useState<WprTimeframeStatusItem[]>(
+    () => getCachedWprStatus(symbol)?.timeframes ?? []
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => !getCachedWprStatus(symbol)?.timeframes?.length
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  const buildSimStatuses = useCallback((): TimeframeStatusItem[] => {
+  const buildSimStatuses = useCallback((): WprTimeframeStatusItem[] => {
     const nowIso = new Date().toISOString();
 
-    return STATUS_TIMEFRAMES.map((tf: CisdTimeframe) => {
-      const series = generateInitialCisdSeries(symbol, tf, 96);
-      const latest = series.bars[series.bars.length - 1];
-      const closed = series.bars[series.bars.length - 2];
-      const trend =
-        series.currentTrend ??
-        (latest && latest.close > latest.open
-          ? 'BUY'
-          : latest && latest.close < latest.open
-          ? 'SELL'
-          : null);
+    return STATUS_TIMEFRAMES.map((tf) => {
+      const series = generateInitialStochM1Series(symbol, 140, tf, 'BUY');
+      const bars = series.bars;
+      const latest = bars[bars.length - 1];
+      const closed = bars.length >= 2 ? bars[bars.length - 2] : latest;
 
+      let status: 'UP' | 'DOWN' | 'NEUTRAL' = 'NEUTRAL';
+      const startIdx = bars.length >= 2 ? bars.length - 2 : 0;
+      for (let i = startIdx; i >= 0; i--) {
+        const b = bars[i];
+        if (typeof b.ma20 !== 'number' || !Number.isFinite(b.ma20)) continue;
+        if (b.close > b.ma20) {
+          status = 'UP';
+          break;
+        }
+        if (b.close < b.ma20) {
+          status = 'DOWN';
+          break;
+        }
+      }
+
+      const isAlertTf = tf === 'M5' || tf === 'M15';
       return {
         timeframe: tf,
-        strategy: 'CISD',
         ok: true,
-        status: trend === 'BUY' ? 'UP' : trend === 'SELL' ? 'DOWN' : 'NEUTRAL',
-        cisdSignal: series.currentTrend,
-        lastSignalInfo: series.lastSignalInfo,
+        status,
         currentPrice: latest?.close ?? closed?.close ?? spec.basePrice,
-        latestBearCisdLevel: series.latestBearCisdLevel,
-        latestBullCisdLevel: series.latestBullCisdLevel,
+        closedClose: closed?.close ?? null,
+        ma20: closed?.ma20 ?? latest?.ma20 ?? null,
+        wpr14: latest?.stochK ?? series.latestStochK ?? null,
+        closedWpr14: closed?.stochK ?? series.latestClosedStochK ?? null,
+        wprSide: series.currentSide,
+        lastSwitchInfo: isAlertTf ? series.lastSwitchInfo : null,
+        alertsEnabled: isAlertSymbol && isAlertTf,
         marketState: 'SIM',
         fetchedAt: nowIso,
       };
     });
-  }, [spec.basePrice, symbol]);
+  }, [isAlertSymbol, spec.basePrice, symbol]);
 
-  const fetchLiveStatuses = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      const cisdRes = await fetch(
-        `/api/market/cisd-status?symbol=${encodeURIComponent(symbol)}`
-      );
+  const fetchLiveStatuses = useCallback(
+    async (force = false) => {
+      const targetSym = symbol;
+      setErrorMsg(null);
+      try {
+        const data = await fetchSharedWprStatus(targetSym, force);
+        if (activeSymbolRef.current !== targetSym) return;
 
-      if (!cisdRes.ok) {
-        throw new Error('ดึงสถานะ H4 / M30 ไม่สำเร็จ');
-      }
-
-      const cisdData = (await cisdRes.json()) as {
-        timeframes: Array<{
-          timeframe: string;
-          ok: boolean;
-          status: 'UP' | 'DOWN' | 'NEUTRAL';
-          cisdSignal: 'BUY' | 'SELL' | null;
-          lastSignalInfo: LastCisdSignalInfo | null;
-          currentPrice: number;
-          latestBearCisdLevel: number | null;
-          latestBullCisdLevel: number | null;
-          marketState: string;
-          fetchedAt: string;
-          error?: string;
-        }>;
-        fetchedAt: string;
-      };
-
-      const nextItems: TimeframeStatusItem[] = [];
-      for (const tf of STATUS_TIMEFRAMES) {
-        const raw = cisdData.timeframes.find((t) => t.timeframe === tf);
-        if (raw) {
-          nextItems.push({
-            timeframe: tf,
-            strategy: 'CISD',
-            ok: raw.ok,
-            status: raw.status,
-            cisdSignal: raw.cisdSignal,
-            lastSignalInfo: raw.lastSignalInfo,
-            currentPrice: raw.currentPrice,
-            latestBearCisdLevel: raw.latestBearCisdLevel,
-            latestBullCisdLevel: raw.latestBullCisdLevel,
-            marketState: raw.marketState,
-            fetchedAt: raw.fetchedAt,
-            error: raw.error,
-          });
+        const ordered: WprTimeframeStatusItem[] = [];
+        for (const tf of STATUS_TIMEFRAMES) {
+          const found = data.timeframes.find((t) => t.timeframe === tf);
+          if (found) ordered.push(found);
+        }
+        if (ordered.length > 0) {
+          setItems(ordered);
+        }
+        setLastUpdated(
+          new Date().toLocaleTimeString('th-TH', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          })
+        );
+        prefetchWprStatusForOthers(targetSym);
+      } catch (err: any) {
+        if (activeSymbolRef.current !== targetSym) return;
+        setErrorMsg(err?.message || 'ไม่สามารถเชื่อมต่อข้อมูลตลาดจริงได้');
+      } finally {
+        if (activeSymbolRef.current === targetSym) {
+          setIsLoading(false);
         }
       }
-
-      if (nextItems.length === 0) {
-        throw new Error('ดึงสถานะ H4 / M30 ไม่สำเร็จ');
-      }
-
-      setItems(nextItems);
-      setLastUpdated(
-        new Date().toLocaleTimeString('th-TH', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: false,
-        })
-      );
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'ไม่สามารถเชื่อมต่อข้อมูลตลาดจริงได้');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [symbol]);
+    },
+    [symbol]
+  );
 
   useEffect(() => {
     if (mode === 'sim') {
@@ -168,12 +154,22 @@ export const MultiTimeframeStatusWindow: React.FC<
       return;
     }
 
-    void fetchLiveStatuses();
+    const cached = getCachedWprStatus(symbol);
+    if (cached && cached.timeframes.length > 0) {
+      setItems(cached.timeframes);
+      setIsLoading(false);
+    } else {
+      setItems([]);
+      setIsLoading(true);
+    }
+    setErrorMsg(null);
+
+    void fetchLiveStatuses(false);
     const timer = window.setInterval(() => {
-      void fetchLiveStatuses();
-    }, 2000);
+      void fetchLiveStatuses(false);
+    }, 3000);
     return () => window.clearInterval(timer);
-  }, [mode, fetchLiveStatuses, buildSimStatuses]);
+  }, [mode, symbol, fetchLiveStatuses, buildSimStatuses]);
 
   const summary = useMemo(() => {
     let upCount = 0;
@@ -185,24 +181,22 @@ export const MultiTimeframeStatusWindow: React.FC<
 
     let overallLabel = 'กำลังโหลดข้อมูล';
     let overallTone: 'up' | 'down' | 'mixed' = 'mixed';
-    if (items.length > 0) {
-      if (upCount === items.length) {
-        overallLabel = 'H4 & M30 CISD ขาขึ้นสอดคล้องกัน';
+    const total = items.length;
+    if (total > 0) {
+      if (upCount === total) {
+        overallLabel = 'H4 – M1 ขาขึ้นทั้งหมด (ปิดเหนือ MA 20)';
         overallTone = 'up';
-      } else if (downCount === items.length) {
-        overallLabel = 'H4 & M30 CISD ขาลงสอดคล้องกัน';
+      } else if (downCount === total) {
+        overallLabel = 'H4 – M1 ขาลงทั้งหมด (ปิดต่ำกว่า MA 20)';
         overallTone = 'down';
-      } else if (upCount > 0 && downCount > 0) {
-        overallLabel = 'H4 และ M30 คนละฝั่ง';
-        overallTone = 'mixed';
-      } else if (upCount > 0) {
-        overallLabel = 'มีสัญญาณฝั่งขึ้น';
+      } else if (upCount > downCount) {
+        overallLabel = `ฝั่งขึ้นนำ (${upCount}/${total} TF · ปิดเหนือ MA 20)`;
         overallTone = 'up';
-      } else if (downCount > 0) {
-        overallLabel = 'มีสัญญาณฝั่งลง';
+      } else if (downCount > upCount) {
+        overallLabel = `ฝั่งลงนำ (${downCount}/${total} TF · ปิดต่ำกว่า MA 20)`;
         overallTone = 'down';
       } else {
-        overallLabel = 'รอสัญญาณ CISD ปิดแท่งใหม่';
+        overallLabel = `แนวโน้มแยกฝั่ง (ขึ้น ${upCount} · ลง ${downCount})`;
         overallTone = 'mixed';
       }
     }
@@ -212,7 +206,8 @@ export const MultiTimeframeStatusWindow: React.FC<
 
   const handleRefresh = () => {
     if (mode === 'live') {
-      void fetchLiveStatuses();
+      setIsLoading(items.length === 0);
+      void fetchLiveStatuses(true);
     } else {
       setItems(buildSimStatuses());
       setLastUpdated(
@@ -228,7 +223,7 @@ export const MultiTimeframeStatusWindow: React.FC<
 
   return (
     <section className="space-y-5">
-      {errorMsg && mode === 'live' && (
+      {errorMsg && mode === 'live' && items.length === 0 && (
         <div className="rounded-xl border border-rose-200/70 dark:border-rose-500/30 bg-rose-50/60 dark:bg-rose-950/45 px-4 py-3.5 text-sm text-rose-800 dark:text-rose-200">
           {errorMsg}
         </div>
@@ -247,14 +242,17 @@ export const MultiTimeframeStatusWindow: React.FC<
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
-                    NBG · สรุปสถานะ CISD (H4 &amp; M30) · {symbol}
+                    NBG · สถานะระบบปัจจุบัน (H4 – M1) · {symbol}
                   </h2>
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-0.5 text-xs font-medium text-slate-700 dark:text-slate-300">
                     {spec.brokerLabel}
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  เปรียบเทียบโครงสร้าง CISD Timeframe H4 และ M30 (ดูแนวโน้มอย่างเดียว · ปิดแจ้งเตือน CISD แล้ว)
+                  แนวโน้มขาขึ้น/ขาลงตามปิดแท่งเทียบ MA(20) + ค่า WPR(14) ครบ H4 ถึง M1
+                  {isAlertSymbol
+                    ? ' (แจ้งเตือนเฉพาะ M5 และ M15 เมื่อ WPR ปิด > 80 / < 20)'
+                    : ' (BTCUSD ดูกราฟอย่างเดียว · แจ้งเตือนเฉพาะ US100 กับ ทอง)'}
                 </p>
               </div>
             </div>
@@ -271,7 +269,6 @@ export const MultiTimeframeStatusWindow: React.FC<
       )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800/90 bg-[#f9fafc] dark:bg-[#0b1120]">
-        {/* Top Controls Row (Studio/sim mode only; hidden on live web) */}
         {!isWebMode && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/70 px-5 py-4 sm:px-6">
             <div className="flex items-center gap-1.5 rounded-xl bg-slate-200/65 dark:bg-slate-950/80 p-1">
@@ -306,7 +303,11 @@ export const MultiTimeframeStatusWindow: React.FC<
               disabled={isLoading}
               className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-[#fcfdfe] dark:bg-slate-900 px-4 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800 disabled:opacity-50"
             >
-              <RefreshCw className={`h-4 w-4 text-slate-500 dark:text-slate-400 ${isLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`h-4 w-4 text-slate-500 dark:text-slate-400 ${
+                  isLoading ? 'animate-spin' : ''
+                }`}
+              />
               รีเฟรชข้อมูล
             </button>
           </div>
@@ -334,7 +335,7 @@ export const MultiTimeframeStatusWindow: React.FC<
             </span>
             <div>
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400 sm:text-sm">
-                ภาพรวมระบบ (H4 · M30 CISD)
+                ภาพรวมระบบปัจจุบัน (H4 – M1 · WPR(14) + MA 20)
               </p>
               <p
                 className={`mt-0.5 text-base font-semibold sm:text-lg ${
@@ -351,41 +352,46 @@ export const MultiTimeframeStatusWindow: React.FC<
           </div>
 
           <div className="inline-flex items-center gap-3.5 self-start rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/80 px-4 py-2 text-sm font-semibold tabular-nums whitespace-nowrap sm:self-auto">
-            <span className="text-emerald-700/90 dark:text-emerald-400">ฝั่งขึ้น {summary.upCount}</span>
+            <span className="text-emerald-700/90 dark:text-emerald-400">
+              ฝั่งขึ้น {summary.upCount}
+            </span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
               |
             </span>
-            <span className="text-rose-700/90 dark:text-rose-400">ฝั่งลง {summary.downCount}</span>
+            <span className="text-rose-700/90 dark:text-rose-400">
+              ฝั่งลง {summary.downCount}
+            </span>
           </div>
         </div>
 
-        {/* 2 Cards: H4 CISD (No Alert) & M30 CISD (Alerts Enabled) */}
-        <div className="grid grid-cols-1 gap-4 p-4 sm:p-6 md:grid-cols-2">
+        {/* 6 Cards Grid: H4, H1, M30, M15, M5, M1 */}
+        <div className="grid grid-cols-1 gap-4 p-4 sm:p-6 md:grid-cols-2 lg:grid-cols-3">
           {STATUS_TIMEFRAMES.map((tf) => {
             const item = items.find((i) => i.timeframe === tf);
-            const isH4 = tf === 'H4';
             const isUp = item?.status === 'UP';
             const isDown = item?.status === 'DOWN';
             const isSelected = selectedTimeframe === tf;
-
-            const activeCisdWatch = isUp
-              ? item?.latestBearCisdLevel
-              : isDown
-              ? item?.latestBullCisdLevel
-              : item?.latestBullCisdLevel ?? item?.latestBearCisdLevel;
-
-            const activeWatchLabel = isUp
-              ? 'แนว CISD กลับตัวลง'
-              : isDown
-              ? 'แนว CISD กลับตัวขึ้น'
-              : 'ระดับ CISD เฝ้าดู';
+            const isAlertTf = (tf === 'M5' || tf === 'M15') && isAlertSymbol;
+            const wprVal = item?.wpr14;
+            const wprZoneText =
+              wprVal !== null && wprVal !== undefined
+                ? wprVal > -20
+                  ? 'โซน > 80 (SELL)'
+                  : wprVal < -80
+                  ? 'โซน < 20 (BUY)'
+                  : item?.wprSide === 'BELOW_50'
+                  ? 'ฝั่ง SELL ล่าสุด'
+                  : item?.wprSide === 'ABOVE_50'
+                  ? 'ฝั่ง BUY ล่าสุด'
+                  : 'รอกลับตัว'
+                : '—';
 
             return (
               <button
                 key={`status-card-${tf}`}
                 type="button"
                 onClick={() => onSelectTimeframeForChart(tf)}
-                className={`group flex flex-col justify-between rounded-2xl border p-5 sm:p-6 text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                className={`group flex flex-col justify-between rounded-2xl border p-4 sm:p-5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
                   isUp
                     ? 'border-emerald-200/75 dark:border-emerald-500/30 bg-emerald-50/45 dark:bg-emerald-950/25 hover:bg-emerald-50/75 dark:hover:bg-emerald-950/40'
                     : isDown
@@ -393,55 +399,59 @@ export const MultiTimeframeStatusWindow: React.FC<
                     : 'border-slate-200/80 dark:border-slate-800 bg-[#fcfdfe] dark:bg-[#0e1525] hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
                 } ${isSelected ? 'ring-1 ring-slate-300/80 dark:ring-slate-700/80' : ''}`}
               >
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xl font-bold tracking-tight text-slate-800 dark:text-slate-100 sm:text-2xl">
                         {tf}
                       </span>
-                      <span className="rounded-lg bg-slate-200/60 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300 sm:text-sm">
-                        {isH4 ? 'CISD (4 ชั่วโมง)' : 'CISD (30 นาที)'}
+                      <span className="rounded-lg bg-slate-200/60 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                        {TF_LABEL_TH[tf]}
                       </span>
                     </div>
 
-                    {!isWebMode && (
-                      <div className="mt-2 inline-flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-400">
-                        <BellOff className="h-4 w-4 text-sky-600/90 dark:text-sky-400" />
-                        <span>ดูแนวโน้มอย่างเดียว (ปิดแจ้งเตือน CISD แล้ว)</span>
-                      </div>
-                    )}
+                    <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+                      {isAlertTf ? (
+                        <>
+                          <Bell className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span className="text-emerald-700 dark:text-emerald-300">
+                            เปิดแจ้งเตือน WPR &gt; 80 / &lt; 20
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <BellOff className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+                          <span>ดูกราฟอย่างเดียว (ไม่ส่งแจ้งเตือน)</span>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   {isLoading && !item ? (
-                    <span className="h-12 w-12 shrink-0 animate-pulse rounded-2xl bg-slate-200/70 dark:bg-slate-800" />
+                    <span className="h-11 w-11 shrink-0 animate-pulse rounded-2xl bg-slate-200/70 dark:bg-slate-800" />
                   ) : isUp ? (
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-100/75 dark:bg-emerald-950/70 text-emerald-700/90 dark:text-emerald-400 transition-transform group-hover:scale-105">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-100/75 dark:bg-emerald-950/70 text-emerald-700/90 dark:text-emerald-400 transition-transform group-hover:scale-105">
                       <ArrowUpRight className="h-6 w-6" />
                     </span>
                   ) : isDown ? (
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-rose-100/75 dark:bg-rose-950/70 text-rose-700/90 dark:text-rose-400 transition-transform group-hover:scale-105">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-100/75 dark:bg-rose-950/70 text-rose-700/90 dark:text-rose-400 transition-transform group-hover:scale-105">
                       <ArrowDownRight className="h-6 w-6" />
                     </span>
                   ) : (
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
                       <Minus className="h-6 w-6" />
                     </span>
                   )}
                 </div>
 
-                <div
-                  className={`${
-                    isWebMode ? 'mt-3.5 px-4 py-3' : 'my-5 px-4 py-3.5'
-                  } flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-white/85 dark:bg-[#080d1a]/90`}
-                >
+                {/* Inner Trend Box (MA 20 Close + Action) */}
+                <div className="my-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-white/85 dark:bg-[#080d1a]/90 px-4 py-3">
                   <div>
-                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400 sm:text-sm">
-                      ทิศทาง CISD ล่าสุด
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      ปิดแท่งเทียบ MA(20)
                     </p>
                     <p
-                      className={`mt-0.5 font-bold tracking-tight ${
-                        isWebMode ? 'text-xl sm:text-2xl' : 'text-lg sm:text-xl'
-                      } ${
+                      className={`mt-0.5 text-lg sm:text-xl font-bold tracking-tight ${
                         isLoading && !item
                           ? 'text-slate-400 dark:text-slate-500'
                           : isUp
@@ -454,59 +464,52 @@ export const MultiTimeframeStatusWindow: React.FC<
                       {isLoading && !item
                         ? 'กำลังโหลด...'
                         : item?.ok === false
-                        ? 'โหลดข้อมูลไม่สำเร็จ'
+                        ? 'โหลดไม่สำเร็จ'
                         : isUp
-                        ? isWebMode
-                          ? 'ขาขึ้น'
-                          : 'ขาขึ้น (BUY)'
+                        ? 'ขาขึ้น'
                         : isDown
-                        ? isWebMode
-                          ? 'ขาลง'
-                          : 'ขาลง (SELL)'
-                        : 'รอสัญญาณ'}
+                        ? 'ขาลง'
+                        : 'รอแนว'}
                     </p>
                   </div>
 
-                  {isWebMode ? (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 group-hover:bg-slate-200/80 dark:group-hover:bg-slate-700/80 sm:text-sm">
-                      เปิดกราฟ {tf}
-                      <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5" />
-                    </span>
-                  ) : (
-                    <div className="text-right">
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400 sm:text-sm">
-                        ราคาปัจจุบัน
-                      </p>
-                      <p className="mt-0.5 font-mono text-base font-semibold text-slate-800 dark:text-slate-100 tabular-nums sm:text-lg">
-                        {item && item.currentPrice > 0
-                          ? item.currentPrice.toFixed(spec.digits)
-                          : '—'}
-                      </p>
-                    </div>
-                  )}
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 group-hover:bg-slate-200/80 dark:group-hover:bg-slate-700/80">
+                    เปิดกราฟ {tf}
+                    <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5" />
+                  </span>
                 </div>
 
-                {!isWebMode && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm text-slate-600 dark:text-slate-400">
-                    <span className="font-medium">
-                      {activeCisdWatch !== null && activeCisdWatch !== undefined ? (
-                        <>
-                          {activeWatchLabel}:{' '}
-                          <span className="font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
-                            {activeCisdWatch.toFixed(spec.digits)}
-                          </span>
-                        </>
-                      ) : (
-                        'รอสร้างแนวโครงสร้าง CISD ใหม่'
-                      )}
+                {/* Bottom Metrics Row: WPR(14) + Price / MA(20) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+                  <span>
+                    WPR(14):{' '}
+                    <span
+                      className={`font-semibold ${
+                        wprVal !== null && wprVal !== undefined && wprVal > -20
+                          ? 'text-orange-600 dark:text-orange-400'
+                          : wprVal !== null && wprVal !== undefined && wprVal < -80
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-slate-800 dark:text-slate-200'
+                      }`}
+                    >
+                      {wprVal !== null && wprVal !== undefined ? wprVal.toFixed(2) : '—'}
                     </span>
+                    {!isWebMode && (
+                      <span className="ml-1.5 font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                        · {wprZoneText}
+                      </span>
+                    )}
+                  </span>
 
-                    <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white">
-                      เปิดกราฟ {tf}
-                      <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5" />
-                    </span>
-                  </div>
-                )}
+                  <span>
+                    {item && item.currentPrice > 0
+                      ? `${item.currentPrice.toFixed(spec.digits)}`
+                      : '—'}
+                    {item?.ma20 !== null && item?.ma20 !== undefined
+                      ? ` / MA ${item.ma20.toFixed(spec.digits)}`
+                      : ''}
+                  </span>
+                </div>
               </button>
             );
           })}
@@ -514,8 +517,8 @@ export const MultiTimeframeStatusWindow: React.FC<
 
         {!isWebMode && (
           <div className="border-t border-slate-200/70 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-900/60 px-5 py-3.5 text-center text-sm text-slate-600 dark:text-slate-400 sm:px-6 sm:text-left">
-            แตะที่การ์ด <span className="font-semibold text-slate-700 dark:text-slate-200">H4</span> หรือ{' '}
-            <span className="font-semibold text-slate-700 dark:text-slate-200">M30</span> เพื่อเปิดดูกราฟแบบละเอียดได้ทันที
+            แตะที่การ์ด <span className="font-semibold text-slate-700 dark:text-slate-200">H4 ถึง M1</span>{' '}
+            เพื่อเปิดดูกราฟ WPR(14) + MA(20) แบบละเอียดได้ทันที
           </div>
         )}
       </div>
