@@ -1,6 +1,33 @@
 export type StochSide = 'ABOVE_50' | 'BELOW_50';
 export type StochSignalType = 'BUY' | 'SELL';
-export type StochTimeframe = 'M5' | 'M1';
+export type StochTimeframe = 'H4' | 'H1' | 'M30' | 'M15' | 'M5' | 'M1';
+
+export const ALL_STOCH_TIMEFRAMES: readonly StochTimeframe[] = [
+  'H4',
+  'H1',
+  'M30',
+  'M15',
+  'M5',
+  'M1',
+];
+
+export function getTimeframeBucketMinutes(timeframe: StochTimeframe): number {
+  switch (timeframe) {
+    case 'H4':
+      return 240;
+    case 'H1':
+      return 60;
+    case 'M30':
+      return 30;
+    case 'M15':
+      return 15;
+    case 'M5':
+      return 5;
+    case 'M1':
+      return 1;
+  }
+}
+
 export type StochSignalMode =
   | 'wpr_50_cross'
   | 'wpr_extreme_ma20'
