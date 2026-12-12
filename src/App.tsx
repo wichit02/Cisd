@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ArrowLeft, Download, Moon, Sun } from 'lucide-react';
-import { M15CisdChartView } from './components/M15CisdChartView';
 import { StochM1ChartView } from './components/StochM1ChartView';
 import { MultiTimeframeStatusWindow } from './components/MultiTimeframeStatusWindow';
 import { Mql5Studio } from './components/Mql5Studio';
@@ -15,7 +14,7 @@ import {
   generateMql5Code,
   getMql5Filename,
 } from './lib/mql5Generator';
-import { CISD_TIMEFRAME_ORDER, type CisdTimeframe } from './lib/cisdDetector';
+import type { StochTimeframe } from './lib/stochDetector';
 import {
   ALL_TRADING_SYMBOLS,
   SYMBOL_SPECS,
@@ -37,7 +36,10 @@ import nbgLogoImg from './assets/images/nbg_brand_logo_1796057062348.jpg';
 type ActiveSection =
   | 't01'
   | 'h4'
+  | 'h1'
   | 'm30'
+  | 'm15'
+  | 'm5'
   | 'm1'
   | 'mtf'
   | 'mql5'
@@ -46,24 +48,41 @@ type ActiveSection =
   | 'sheets'
   | 'deploy';
 
+const CHART_SECTIONS: readonly ActiveSection[] = [
+  't01',
+  'h4',
+  'h1',
+  'm30',
+  'm15',
+  'm5',
+  'm1',
+  'mtf',
+];
+
 const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
-  { id: 't01', label: 'กราฟ M30 + M5' },
-  { id: 'h4', label: 'กราฟ H4' },
-  { id: 'm30', label: 'เฉพาะ M30' },
-  { id: 'm1', label: 'เฉพาะ M5' },
-  { id: 'mtf', label: 'สถานะ H4/M30' },
-  { id: 'mql5', label: 'โค้ด MQL5' },
-  { id: 'android', label: 'ตั้งค่ามือถือ' },
+  { id: 't01', label: 'รวม M15·M5·M1' },
+  { id: 'h4', label: 'H4' },
+  { id: 'h1', label: 'H1' },
+  { id: 'm30', label: 'M30' },
+  { id: 'm15', label: 'M15' },
+  { id: 'm5', label: 'M5' },
+  { id: 'm1', label: 'M1' },
+  { id: 'mtf', label: 'H4/M30' },
+  { id: 'mql5', label: 'MQL5' },
+  { id: 'android', label: 'มือถือ' },
   { id: 'telegram', label: 'Telegram' },
-  { id: 'sheets', label: 'Google Sheets' },
-  { id: 'deploy', label: 'นำขึ้น Server' },
+  { id: 'sheets', label: 'Sheets' },
+  { id: 'deploy', label: 'Server' },
 ];
 
 const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
-  t01: 'หน้าจอรวม 3 กราฟ: ด้านบน M30 CISD (แจ้งเตือนปิดแท่ง) · กลาง M5 WPR(14) ย่อตาม CISD M30 · ล่าง M1 ย่อแล้วย้อนปิดผ่าน 50 ตาม CISD M30',
-  h4: 'กราฟ US100 Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)',
-  m30: 'กราฟ CISD Timeframe M30 สำหรับดูโครงสร้างและแจ้งเตือนปิดแท่งกลับตัว CISD',
-  m1: 'กราฟ US100 Timeframe M5 พร้อม Williams\' Percent Range (14) แจ้งเตือนเมื่อย่อตามเทรนด์ CISD M30',
+  t01: 'หน้าจอรวม 3 กราฟ: ด้านบน M15 · กลาง M5 · ล่าง M1 (กราฟ WPR(14) + MA(20) สไตล์เดียวกันทั้ง 3 จอ พร้อมแจ้งเตือน M5/M1 ตาม CISD M30)',
+  h4: 'กราฟ Timeframe H4 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  h1: 'กราฟ Timeframe H1 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  m30: 'กราฟ Timeframe M30 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ส่วนระบบ CISD M30 ยังสแกนแจ้งเตือนเบื้องหลังปกติ)',
+  m15: 'กราฟ Timeframe M15 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  m5: 'กราฟ Timeframe M5 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อย่อตามเทรนด์ CISD M30',
+  m1: 'กราฟ Timeframe M1 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อย่อแล้วปิดผ่าน 50 ตามเทรนด์ CISD M30',
   mtf: 'สรุปสถานะล่าสุดของ CISD H4 และ M30 ดูง่าย สบายตา',
   mql5: 'ปรับแต่งเงื่อนไขและดาวน์โหลดโค้ด MQL5 พร้อมใช้งานใน MetaTrader 5',
   android: 'คู่มือตั้งค่า MetaTrader 5 บน Android และดาวน์โหลดไฟล์เสียงแจ้งเตือนความยาว 10 วินาที',
@@ -71,15 +90,6 @@ const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
   sheets: 'เชื่อมต่อบัญชี Google เพื่อบันทึกประวัติสัญญาณลง Google Sheets',
   deploy: 'ซิงค์โค้ดขึ้น GitHub และดาวน์โหลดแพ็กเกจสำหรับนำไปรันเฝ้ากราฟ 24 ชั่วโมงบน Server',
 };
-
-function parseInitialCisdTimeframe(): CisdTimeframe {
-  if (typeof window === 'undefined') return 'M30';
-  const raw = new URLSearchParams(window.location.search).get('tf')?.toUpperCase();
-  if (raw && CISD_TIMEFRAME_ORDER.includes(raw as CisdTimeframe)) {
-    return raw as CisdTimeframe;
-  }
-  return 'M30';
-}
 
 function parseInitialSymbol(): TradingSymbol {
   if (typeof window === 'undefined') return 'US100';
@@ -100,9 +110,6 @@ function parseInitialSymbol(): TradingSymbol {
 
 export default function App() {
   const [selectedSymbol, setSelectedSymbol] = useState<TradingSymbol>(parseInitialSymbol);
-  const [cisdTimeframe, setCisdTimeframe] = useState<CisdTimeframe>(
-    parseInitialCisdTimeframe
-  );
   const [activeSection, setActiveSection] = useState<ActiveSection>(() => {
     if (typeof window === 'undefined') return 't01';
     const params = new URLSearchParams(window.location.search);
@@ -110,8 +117,11 @@ export default function App() {
     const tf = params.get('tf')?.toUpperCase();
     if (view === 't01') return 't01';
     if (view === 'h4' || tf === 'H4') return 'h4';
+    if (view === 'h1' || tf === 'H1') return 'h1';
     if (view === 'm30' || tf === 'M30') return 'm30';
-    if (view === 'm5' || view === 'm1' || tf === 'M5' || tf === 'M1') return 'm1';
+    if (view === 'm15' || tf === 'M15') return 'm15';
+    if (view === 'm5' || tf === 'M5') return 'm5';
+    if (view === 'm1' || tf === 'M1') return 'm1';
     if (view === 'mtf') return 'mtf';
     if (view === 'telegram') return 'telegram';
     return 't01';
@@ -284,7 +294,7 @@ export default function App() {
       id: `sample-${Date.now()}`,
       timestamp: nowStr,
       symbol: selectedSymbol,
-      timeframe: cisdTimeframe,
+      timeframe: 'M30',
       signal: isBuy ? 'BUY' : 'SELL',
       aoPrev: prevPrice,
       aoCurr: currPrice,
@@ -310,6 +320,7 @@ export default function App() {
   };
 
   const unsyncedCount = signals.filter((s) => !s.syncedToSheet).length;
+  const isChartTab = CHART_SECTIONS.includes(activeSection);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -430,12 +441,7 @@ export default function App() {
           )}
 
           {/* Back button when opening sub-views outside the main Web Mode tabs */}
-          {isWebMode &&
-            activeSection !== 't01' &&
-            activeSection !== 'h4' &&
-            activeSection !== 'm30' &&
-            activeSection !== 'm1' &&
-            activeSection !== 'mtf' && (
+          {isWebMode && !isChartTab && (
               <div className="mb-4 flex items-center justify-between gap-3">
                 <button
                   type="button"
@@ -474,83 +480,61 @@ export default function App() {
               <div className="min-w-0 flex-1">
                 <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl text-balance">
                   {activeSection === 't01'
-                    ? `NBG · ${selectedSymbol} (${SYMBOL_SPECS[selectedSymbol].shortLabel}) · M30 CISD + M5 WPR(14)`
-                    : activeSection === 'h4'
-                    ? `NBG · ${selectedSymbol} กราฟ H4 (CISD ดูอย่างเดียว ไม่แจ้งเตือน)`
-                    : activeSection === 'm1'
-                    ? `NBG · ${selectedSymbol} WPR(14) M5 (ตามเทรนด์ CISD M30)`
+                    ? `NBG · ${selectedSymbol} (${SYMBOL_SPECS[selectedSymbol].shortLabel}) · M15 · M5 · M1`
+                    : activeSection === 'h4' ||
+                      activeSection === 'h1' ||
+                      activeSection === 'm30' ||
+                      activeSection === 'm15' ||
+                      activeSection === 'm5' ||
+                      activeSection === 'm1'
+                    ? `NBG · ${selectedSymbol} ${activeSection.toUpperCase()} · WPR(14) + MA(20)`
                     : activeSection === 'mtf'
                     ? `NBG · ${selectedSymbol} สรุปสถานะ H4 & M30 CISD`
                     : activeSection === 'telegram'
                     ? 'เชื่อมต่อ Telegram แจ้งเตือน NBG'
-                    : `NBG · ${selectedSymbol} CISD Timeframe ${cisdTimeframe}`}
+                    : `NBG · ${selectedSymbol} (${SYMBOL_SPECS[selectedSymbol].shortLabel})`}
                 </h1>
                 <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
-                  {activeSection === 'h4'
-                    ? `กราฟ ${selectedSymbol} Timeframe H4 พร้อมโครงสร้างแนว CISD (หน้าแยกสำหรับดูแนวโน้มหลักอย่างเดียว ไม่แจ้งเตือน)`
-                    : activeSection === 'm1'
-                    ? `กราฟ ${selectedSymbol} Timeframe M5 พร้อม Williams' Percent Range (14) แจ้งเตือนเมื่อย่อตามเทรนด์ CISD M30 (< 20 BUY / > 80 SELL)`
-                    : SECTION_DESCRIPTIONS[activeSection]}
+                  {SECTION_DESCRIPTIONS[activeSection]}
                 </p>
               </div>
             )}
 
-            {isWebMode &&
-              (activeSection === 't01' ||
-                activeSection === 'h4' ||
-                activeSection === 'm30' ||
-                activeSection === 'm1' ||
-                activeSection === 'mtf') && (
+            {isWebMode && isChartTab && (
                 <div className="w-full sm:w-auto">
                   <div className="grid grid-cols-6 gap-1 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-100/90 dark:bg-[#0c1322] p-1 sm:inline-flex sm:items-center shadow-xs">
                     <button
                       type="button"
                       onClick={() => setActiveSection('t01')}
-                      className={`col-span-2 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`col-span-3 sm:col-span-1 h-9 rounded-xl px-2.5 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 't01'
                           ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
-                      M30 · M5 · M1
+                      M15 · M5 · M1
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveSection('h4')}
-                      className={`col-span-2 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
-                        activeSection === 'h4'
-                          ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                      }`}
-                    >
-                      กราฟ H4
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveSection('m30')}
-                      className={`col-span-2 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
-                        activeSection === 'm30'
-                          ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                      }`}
-                    >
-                      CISD (M30)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveSection('m1')}
-                      className={`col-span-3 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
-                        activeSection === 'm1'
-                          ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                      }`}
-                    >
-                      WPR M5
-                    </button>
+                    {(['h4', 'h1', 'm30', 'm15', 'm5', 'm1'] as const).map((sec) => {
+                      const active = activeSection === sec;
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setActiveSection(sec)}
+                          className={`order-2 sm:order-none col-span-1 h-9 rounded-xl px-1.5 sm:px-3 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                            active
+                              ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                          }`}
+                        >
+                          {sec.toUpperCase()}
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
                       onClick={() => setActiveSection('mtf')}
-                      className={`col-span-3 h-9 rounded-xl px-2 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      className={`order-1 sm:order-none col-span-3 sm:col-span-1 h-9 rounded-xl px-2.5 sm:px-3.5 text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
                         activeSection === 'mtf'
                           ? 'bg-white dark:bg-[#18243b] text-slate-900 dark:text-sky-100 ring-1 ring-slate-200/70 dark:ring-sky-400/20 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -562,12 +546,7 @@ export default function App() {
                 </div>
               )}
 
-            {(!isWebMode ||
-              activeSection === 't01' ||
-              activeSection === 'h4' ||
-              activeSection === 'm30' ||
-              activeSection === 'm1' ||
-              activeSection === 'mtf') && (
+            {(!isWebMode || isChartTab) && (
               <button
                 type="button"
                 onClick={() => setIsDarkMode((d) => !d)}
@@ -588,11 +567,7 @@ export default function App() {
           </div>
 
           {/* Asset Switcher (US100 / BTCUSD Bitcoin / XAUUSD Gold) on chart & status views */}
-          {(activeSection === 't01' ||
-            activeSection === 'h4' ||
-            activeSection === 'm30' ||
-            activeSection === 'm1' ||
-            activeSection === 'mtf') && (
+          {isChartTab && (
             <div className="mb-4 flex items-center justify-between gap-2">
               <div
                 role="tablist"
@@ -664,20 +639,16 @@ export default function App() {
           {/* Active Workspace View */}
           {activeSection === 't01' && (
             <div className="space-y-0">
-              <M15CisdChartView
-                key={`cisd-m30-split-top-${selectedSymbol}`}
+              <StochM1ChartView
+                key={`stoch-m15-split-top-${selectedSymbol}`}
                 symbol={selectedSymbol}
+                timeframe="M15"
                 customPrefix={mql5Config.customPrefix}
                 onSignalDetected={handleSignalDetected}
-                recentSignals={signals}
-                onGoToSheets={() => setActiveSection('sheets')}
                 onGoToTelegram={() => setActiveSection('telegram')}
                 telegramSyncedReady={telegramSyncedReady}
                 isWebMode={isWebMode}
-                timeframe="M30"
-                onChangeTimeframe={setCisdTimeframe}
-                onOpenStatusWindow={() => setActiveSection('mtf')}
-                disableAlerts={false}
+                disableAlerts={true}
                 splitRole="combined_top"
               />
               <StochM1ChartView
@@ -707,53 +678,22 @@ export default function App() {
             </div>
           )}
 
-          {activeSection === 'h4' && (
-            <M15CisdChartView
-              key={`cisd-h4-${selectedSymbol}`}
-              symbol={selectedSymbol}
-              customPrefix={mql5Config.customPrefix}
-              onSignalDetected={handleSignalDetected}
-              recentSignals={signals}
-              onGoToSheets={() => setActiveSection('sheets')}
-              onGoToTelegram={() => setActiveSection('telegram')}
-              telegramSyncedReady={telegramSyncedReady}
-              isWebMode={isWebMode}
-              timeframe="H4"
-              onOpenStatusWindow={() => setActiveSection('mtf')}
-              disableAlerts={true}
-              onGoToM15={() => setActiveSection('t01')}
-            />
-          )}
-
-          {activeSection === 'm1' && (
+          {(activeSection === 'h4' ||
+            activeSection === 'h1' ||
+            activeSection === 'm30' ||
+            activeSection === 'm15' ||
+            activeSection === 'm5' ||
+            activeSection === 'm1') && (
             <StochM1ChartView
-              key={`stoch-m5-${selectedSymbol}`}
+              key={`stoch-${activeSection}-${selectedSymbol}`}
               symbol={selectedSymbol}
-              timeframe="M5"
+              timeframe={activeSection.toUpperCase() as StochTimeframe}
               customPrefix={mql5Config.customPrefix}
               onSignalDetected={handleSignalDetected}
               onGoToTelegram={() => setActiveSection('telegram')}
               telegramSyncedReady={telegramSyncedReady}
               isWebMode={isWebMode}
-              disableAlerts={false}
-            />
-          )}
-
-          {activeSection === 'm30' && (
-            <M15CisdChartView
-              key={`cisd-m30-${selectedSymbol}`}
-              symbol={selectedSymbol}
-              customPrefix={mql5Config.customPrefix}
-              onSignalDetected={handleSignalDetected}
-              recentSignals={signals}
-              onGoToSheets={() => setActiveSection('sheets')}
-              onGoToTelegram={() => setActiveSection('telegram')}
-              telegramSyncedReady={telegramSyncedReady}
-              isWebMode={isWebMode}
-              timeframe="M30"
-              onChangeTimeframe={setCisdTimeframe}
-              onOpenStatusWindow={() => setActiveSection('mtf')}
-              disableAlerts={false}
+              disableAlerts={activeSection !== 'm5' && activeSection !== 'm1'}
             />
           )}
 
@@ -763,12 +703,7 @@ export default function App() {
               symbol={selectedSymbol}
               selectedTimeframe="M30"
               onSelectTimeframeForChart={(tf) => {
-                if (tf === 'H4') {
-                  setActiveSection('h4');
-                } else {
-                  setCisdTimeframe('M30');
-                  setActiveSection('m30');
-                }
+                setActiveSection(tf === 'H4' ? 'h4' : 'm30');
               }}
               isWebMode={isWebMode}
             />
@@ -819,7 +754,7 @@ export default function App() {
                 />
                 NBG
               </span>
-              <span>US100 · BTCUSD · XAUUSD · CISD M30 · WPR(14) M5</span>
+              <span>US100 · BTCUSD · XAUUSD · H4 · H1 · M30 · M15 · M5 · M1</span>
             </div>
           </footer>
         )}
