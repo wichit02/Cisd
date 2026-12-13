@@ -4031,6 +4031,11 @@ function sanitizeTelegramToken(botToken: string): string {
   return botToken.trim().replace(/[^0-9A-Za-z:_-]/g, '');
 }
 
+function isValidTelegramBotTokenFormat(botToken: string): boolean {
+  const clean = sanitizeTelegramToken(botToken);
+  return /^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(clean);
+}
+
 async function fetchTelegramBotInfo(botToken: string): Promise<{
   ok: boolean;
   username?: string;
@@ -5415,8 +5420,9 @@ async function startServer() {
       ntfyTopic: persisted.ntfyTopic,
       telegramHasToken: Boolean(persisted.telegramBotToken),
       telegramBotTokenMasked: maskTelegramToken(persisted.telegramBotToken),
+      telegramTokenValidFormat: isValidTelegramBotTokenFormat(persisted.telegramBotToken),
       telegramConfigured: Boolean(
-        persisted.telegramBotToken &&
+        isValidTelegramBotTokenFormat(persisted.telegramBotToken) &&
           persisted.telegramChatId &&
           (/^-?\d+$/.test(persisted.telegramChatId) || persisted.telegramChatId.startsWith('@'))
       ),
@@ -5610,8 +5616,9 @@ async function startServer() {
       ntfyTopic: persisted.ntfyTopic,
       telegramHasToken: Boolean(persisted.telegramBotToken),
       telegramBotTokenMasked: maskTelegramToken(persisted.telegramBotToken),
+      telegramTokenValidFormat: isValidTelegramBotTokenFormat(persisted.telegramBotToken),
       telegramConfigured: Boolean(
-        persisted.telegramBotToken &&
+        isValidTelegramBotTokenFormat(persisted.telegramBotToken) &&
           persisted.telegramChatId &&
           (/^-?\d+$/.test(persisted.telegramChatId) || persisted.telegramChatId.startsWith('@'))
       ),
@@ -5637,6 +5644,13 @@ async function startServer() {
     );
     if (!token) {
       res.status(400).json({ error: 'กรุณากรอก Bot Token ก่อนดึง Chat ID' });
+      return;
+    }
+    if (!isValidTelegramBotTokenFormat(token)) {
+      res.status(400).json({
+        error:
+          'รูปแบบ Bot Token ไม่ครบ — ต้องขึ้นต้นด้วยตัวเลข Bot ID และเครื่องหมาย : (เช่น 1234567890:AAF... จาก @BotFather)',
+      });
       return;
     }
 
@@ -5719,6 +5733,13 @@ async function startServer() {
 
     if (!token) {
       res.status(400).json({ error: 'กรุณากรอก Bot Token ของ Telegram' });
+      return;
+    }
+    if (!isValidTelegramBotTokenFormat(token)) {
+      res.status(400).json({
+        error:
+          'รูปแบบ Bot Token ไม่ครบ — ต้องขึ้นต้นด้วยตัวเลข Bot ID และเครื่องหมาย : (เช่น 1234567890:AAF... จาก @BotFather)',
+      });
       return;
     }
 
