@@ -6,7 +6,20 @@
     "XAUUSD"
   ],
   "direction": "both",
-  "totalCapturedSignals": 0,
-  "latestSignalAt": null,
-  "events": []
+  "totalCapturedSignals": 1,
+  "latestSignalAt": "13/12/2569 16:25:17",
+  "events": [
+    {
+      "id": "sim-STOCH-M15-BTCUSD-1797153917162",
+      "timestamp": "13/12/2569 16:25:17",
+      "symbol": "BTCUSD",
+      "signal": "SELL",
+      "aoPrev": -50,
+      "aoCurr": -17.69,
+      "price": 95599.15,
+      "deliveredToTelegram": false,
+      "deliveredToNtfy": false,
+      "deliveredWebPushCount": 0
+    }
+  ]
 }
