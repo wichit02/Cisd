@@ -289,9 +289,8 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
         : '-';
     valueText = `ราคาปิด: ${priceText}  |  CISD: ${cisdText}`;
   } else {
-    headerText = `${prefix}${tfLabel} WPR(14) ${
-      isSell ? 'SELL (> 80)' : 'BUY (< 20)'
-    }  ·  ${sym}`;
+    const condShort = isSell ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
+    headerText = `${prefix}${tfLabel} ${condShort}  ·  ${sym}`;
     conditionText = isSell
       ? `เงื่อนไข (${tfLabel}): WPR(14) ปิดสูงกว่า 80 (-20)`
       : `เงื่อนไข (${tfLabel}): WPR(14) ปิดต่ำกว่า 20 (-80)`;
