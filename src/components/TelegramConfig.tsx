@@ -63,6 +63,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
   const [syncToMql5, setSyncToMql5] = useState(true);
   const [monitoredSymbols, setMonitoredSymbols] = useState<TradingSymbol[]>([
     'US100',
+    'BTCUSD',
     'XAUUSD',
   ]);
   const [stochM1Enabled, setStochM1Enabled] = useState<boolean>(true);
@@ -123,7 +124,9 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       if (Array.isArray(data.symbols)) {
         const validSyms = data.symbols
           .map((s: string) => s.toUpperCase())
-          .filter((s: string): s is TradingSymbol => s === 'US100' || s === 'XAUUSD');
+          .filter((s: string): s is TradingSymbol =>
+            ALL_TRADING_SYMBOLS.includes(s as TradingSymbol)
+          );
         if (validSyms.length > 0) {
           setMonitoredSymbols(validSyms);
         }
@@ -689,10 +692,10 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
 
             <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
               <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                สินทรัพย์ที่ให้เซิร์ฟเวอร์เฝ้ากราฟและแจ้งเตือน (เฉพาะ US100 กับ ทอง XAUUSD)
+                สินทรัพย์ที่ให้เซิร์ฟเวอร์เฝ้ากราฟและแจ้งเตือน (เลือกได้หลายรายการ)
               </span>
               <div className="flex flex-wrap items-center gap-2">
-                {(['US100', 'XAUUSD'] as TradingSymbol[]).map((sym) => {
+                {ALL_TRADING_SYMBOLS.map((sym) => {
                   const active = monitoredSymbols.includes(sym);
                   const spec = SYMBOL_SPECS[sym];
                   return (
@@ -722,9 +725,6 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
                   );
                 })}
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                BTCUSD ปิดการแจ้งเตือนแล้ว (เปิดดูกราฟได้ตามปกติ แต่จะไม่ส่งสัญญาณ)
-              </p>
             </div>
           </div>
         </div>

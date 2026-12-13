@@ -181,8 +181,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const isStacked = isCombinedTop || isCombinedMiddle || isCombinedBottom;
   const isM15 = timeframe === 'M15';
   const isAlertTimeframe = timeframe === 'M5' || timeframe === 'M15';
-  const isAlertSymbol = symbol === 'US100' || symbol === 'XAUUSD';
-  const alertsDisabled = Boolean(disableAlerts) || !isAlertTimeframe || !isAlertSymbol;
+  const alertsDisabled = Boolean(disableAlerts) || !isAlertTimeframe;
   const bucketSeconds = getTimeframeBucketMinutes(timeframe) * 60;
   const spec = SYMBOL_SPECS[symbol];
 
@@ -240,6 +239,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const [serverStochEnabled, setServerStochEnabled] = useState<boolean>(true);
   const [serverMonitoredSymbols, setServerMonitoredSymbols] = useState<TradingSymbol[]>([
     'US100',
+    'BTCUSD',
     'XAUUSD',
   ]);
   const [serverLastSide, setServerLastSide] = useState<StochSide | null>(() =>
@@ -443,7 +443,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (Array.isArray(data.symbols) && data.symbols.length > 0) {
         const validSyms = data.symbols
           .map((s: unknown) => String(s).toUpperCase())
-          .filter((s: string): s is TradingSymbol => s === 'US100' || s === 'XAUUSD');
+          .filter((s: string): s is TradingSymbol =>
+            s === 'US100' || s === 'BTCUSD' || s === 'XAUUSD'
+          );
         if (validSyms.length > 0) {
           setServerMonitoredSymbols(validSyms);
         }
@@ -536,11 +538,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
 
       const signalTitle =
         signal === 'SELL'
-          ? `🔴 ${timeframe} SELL · WPR(14) > 80`
-          : `🟢 ${timeframe} BUY · WPR(14) < 20`;
+          ? `🔴 ${timeframe} ปิดสูง 80`
+          : `🟢 ${timeframe} ปิดต่ำ 20`;
 
       setLatestAlertBanner(
-        `${mode === 'sim' ? '[จำลอง] ' : ''}${symbol} · ${signalTitle} (${signal}) · ${condLabel} (${stochK.toFixed(
+        `${mode === 'sim' ? '[จำลอง] ' : ''}${signalTitle} · ${symbol} (${signal}) · ${condLabel} (${stochK.toFixed(
           2
         )}) · ปิด ${closePrice.toFixed(spec.digits)} (${timeLabel})`
       );
@@ -2113,8 +2115,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 <span>
                   {alertToast.mode === 'sim' ? '[จำลอง] ' : ''}
                   {alertToast.side === 'ABOVE_50'
-                    ? `${timeframe} BUY · WPR(14) < 20`
-                    : `${timeframe} SELL · WPR(14) > 80`}{' '}
+                    ? `${timeframe} ปิดต่ำ 20`
+                    : `${timeframe} ปิดสูง 80`}{' '}
                   · {symbol}
                 </span>
               </div>
@@ -2204,7 +2206,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 {symbol} · {timeframe} · WPR(14) ·{' '}
                 <span className="text-[#c87ad6]">MA(20)</span>
               </span>
-              {!alertsDisabled ? (
+              {!alertsDisabled && (
                 <span
                   className={`font-medium text-[11px] ${
                     effectiveDisplaySide === 'ABOVE_50'
@@ -2221,12 +2223,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     ? 'ฝั่งล่าสุด > 80 (SELL) · รอปิด < 20 รอบถัดไป'
                     : 'แจ้งเตือน WPR(14) > 80 / < 20 (สลับฝั่ง)'}
                 </span>
-              ) : (
-                !isAlertSymbol && (
-                  <span className="font-medium text-[11px] text-slate-400">
-                    · ดูกราฟอย่างเดียว (แจ้งเตือนเฉพาะ US100 กับ ทอง XAUUSD)
-                  </span>
-                )
               )}
             </div>
             {feedMode === 'live' ? (
@@ -3003,9 +2999,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               หน้ากราฟ {symbol} {timeframe} (ดูกราฟอย่างเดียว · ไม่ส่งแจ้งเตือน)
             </p>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              {!isAlertSymbol
-                ? `แจ้งเตือนเฉพาะ US100 กับ ทอง (XAUUSD) · ปิดเสียงเตือน, Telegram และ Push Notification สำหรับ ${symbol} แล้ว`
-                : `ปิดเสียงเตือน, Telegram และ Push Notification สำหรับ ${symbol} ${timeframe} แล้ว`}
+              {`ปิดเสียงเตือน, Telegram และ Push Notification สำหรับ ${symbol} ${timeframe} แล้ว`}
             </p>
           </div>
         </div>

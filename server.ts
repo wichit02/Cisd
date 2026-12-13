@@ -279,6 +279,7 @@ interface PersistedServerState {
   m1AlertMigratedV11?: boolean;
   wpr8020M5M15MigratedV12?: boolean;
   us100XauOnlyV13?: boolean;
+  allThreeSymbolsV14?: boolean;
   stochM1Enabled: boolean;
   m15WprEnabled: boolean;
   m1AlertEnabled: boolean;
@@ -323,8 +324,8 @@ const YAHOO_SYMBOL_MAP: Record<
 };
 
 const ALL_SYMBOLS: TradingSymbol[] = ['US100', 'BTCUSD', 'XAUUSD'];
-const ALLOWED_ALERT_SYMBOLS: readonly TradingSymbol[] = ['US100', 'XAUUSD'];
-const DEFAULT_ALERT_SYMBOLS: TradingSymbol[] = ['US100', 'XAUUSD'];
+const ALLOWED_ALERT_SYMBOLS: readonly TradingSymbol[] = ['US100', 'BTCUSD', 'XAUUSD'];
+const DEFAULT_ALERT_SYMBOLS: TradingSymbol[] = ['US100', 'BTCUSD', 'XAUUSD'];
 
 function sanitizeAlertSymbols(raw: unknown): TradingSymbol[] {
   if (!Array.isArray(raw)) return [...DEFAULT_ALERT_SYMBOLS];
@@ -544,7 +545,7 @@ function loadPersistedState(): PersistedServerState {
       }
 
       const symbols: TradingSymbol[] =
-        parsed.us100XauOnlyV13 === true
+        parsed.allThreeSymbolsV14 === true
           ? sanitizeAlertSymbols(parsed.symbols)
           : [...DEFAULT_ALERT_SYMBOLS];
 
@@ -573,6 +574,7 @@ function loadPersistedState(): PersistedServerState {
         m1AlertMigratedV11: true,
         wpr8020M5M15MigratedV12: true,
         us100XauOnlyV13: true,
+        allThreeSymbolsV14: true,
         stochM1Enabled:
           parsed.wpr8020M5M15MigratedV12 === true && typeof parsed.stochM1Enabled === 'boolean'
             ? parsed.stochM1Enabled
@@ -679,7 +681,8 @@ function loadPersistedState(): PersistedServerState {
         parsed.m30CisdPullbackMigratedV10 !== true ||
         parsed.m1AlertMigratedV11 !== true ||
         parsed.wpr8020M5M15MigratedV12 !== true ||
-        parsed.us100XauOnlyV13 !== true
+        parsed.us100XauOnlyV13 !== true ||
+        parsed.allThreeSymbolsV14 !== true
       ) {
         savePersistedState(migratedState);
       }
@@ -711,6 +714,7 @@ function loadPersistedState(): PersistedServerState {
     m1AlertMigratedV11: true,
     wpr8020M5M15MigratedV12: true,
     us100XauOnlyV13: true,
+    allThreeSymbolsV14: true,
     stochM1Enabled: true,
     m15WprEnabled: true,
     m1AlertEnabled: false,
@@ -3958,9 +3962,8 @@ function formatTelegramSignalMessage(params: {
   if (params.strategy === 'STOCH') {
     const isSell = params.signal === 'SELL';
     const tf = (params.timeframe || 'M5').toUpperCase() === 'M15' ? 'M15' : 'M5';
-    const header = isSell
-      ? `🔴 ${tf} WPR(14) SELL (> 80)`
-      : `🟢 ${tf} WPR(14) BUY (< 20)`;
+    const condShort = isSell ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
+    const header = isSell ? `🔴 ${tf} ${condShort}` : `🟢 ${tf} ${condShort}`;
     const conditionLine = isSell
       ? `เงื่อนไข (${tf}): WPR(14) ปิดสูงกว่า 80 (-20)`
       : `เงื่อนไข (${tf}): WPR(14) ปิดต่ำกว่า 20 (-80)`;
@@ -4281,15 +4284,12 @@ async function sendTelegramPhotoCard(
       caption = `${prefix}${badge} ${tfLabel} CISD ${cardParams.signal} · ${cardParams.symbol} | ${condTxt} | ปิด ${priceTxt} (CISD ${cisdTxt}) | ${timeText} น.`;
     } else {
       const tfLabel = String(cardParams.timeframe || 'M5').toUpperCase() === 'M15' ? 'M15' : 'M5';
-      const dirTxt =
-        cardParams.signal === 'SELL'
-          ? 'SELL (WPR ปิดสูงกว่า 80 / -20)'
-          : 'BUY (WPR ปิดต่ำกว่า 20 / -80)';
+      const condHeadline = cardParams.signal === 'SELL' ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
       const wprTxt =
         typeof cardParams.stochK === 'number' && Number.isFinite(cardParams.stochK)
           ? cardParams.stochK.toFixed(2)
           : '-';
-      caption = `${prefix}${badge} ${tfLabel} WPR(14) ${dirTxt} · ${cardParams.symbol} | ค่า ${wprTxt} | ${timeText} น.`;
+      caption = `${prefix}${badge} ${tfLabel} ${condHeadline} · ${cardParams.symbol} | ค่า ${wprTxt} | ${timeText} น.`;
     }
     const photoBytes = new Uint8Array(pngBuffer);
 
@@ -4579,15 +4579,14 @@ async function runBackgroundMonitorCycle() {
                 continue;
               }
 
+              const condShort = signal === 'SELL' ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
               const title =
                 signal === 'SELL'
-                  ? `🔴 ${tf} WPR(14) SELL (> 80) · ${sym}`
-                  : `🟢 ${tf} WPR(14) BUY (< 20) · ${sym}`;
-              const body = `${sym} ${tf}: ${
-                signal === 'SELL'
-                  ? 'WPR(14) ปิดสูงกว่า 80 (-20)'
-                  : 'WPR(14) ปิดต่ำกว่า 20 (-80)'
-              } (${closedBar.stochK.toFixed(2)}) | ปิด ${closedBar.close.toFixed(2)}`;
+                  ? `🔴 ${tf} ${condShort} · ${sym}`
+                  : `🟢 ${tf} ${condShort} · ${sym}`;
+              const body = `${sym} ${tf}: ${condShort} (WPR ${closedBar.stochK.toFixed(
+                2
+              )}) | ปิด ${closedBar.close.toFixed(2)}`;
 
               const canSendTelegram =
                 persisted.telegramSenderEnabled &&
@@ -5534,6 +5533,7 @@ async function startServer() {
       persisted.us100AlertOnlyV4 = true;
       persisted.us100XauAlertDefaultedV9 = true;
       persisted.us100XauOnlyV13 = true;
+      persisted.allThreeSymbolsV14 = true;
     } else {
       persisted.symbols = sanitizeAlertSymbols(persisted.symbols);
     }
@@ -5914,15 +5914,13 @@ async function startServer() {
 
     const modePrefix = mode === 'sim' ? '[จำลอง] ' : '';
     const isSell = signal === 'SELL';
-    const condLabel = isSell
-      ? 'WPR(14) ปิดสูงกว่า 80 (-20)'
-      : 'WPR(14) ปิดต่ำกว่า 20 (-80)';
+    const condShort = isSell ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
     const wprTxt = stochK !== null && Number.isFinite(stochK) ? stochK.toFixed(2) : '-';
     const priceTxt = Number.isFinite(price) && price > 0 ? price.toFixed(2) : '-';
     const pushTitle = `${modePrefix}${
-      isSell ? `🔴 ${timeframe} WPR(14) SELL (> 80)` : `🟢 ${timeframe} WPR(14) BUY (< 20)`
+      isSell ? `🔴 ${timeframe} ${condShort}` : `🟢 ${timeframe} ${condShort}`
     } · ${symbol}`;
-    const pushBody = `${symbol} ${timeframe}: ${condLabel} (${wprTxt}) | ปิด ${priceTxt}`;
+    const pushBody = `${symbol} ${timeframe}: ${condShort} (WPR ${wprTxt}) | ปิด ${priceTxt}`;
 
     const pushTag =
       mode === 'live'

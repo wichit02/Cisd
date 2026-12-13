@@ -44,7 +44,7 @@ export const MultiTimeframeStatusWindow: React.FC<
   MultiTimeframeStatusWindowProps
 > = ({ symbol = 'US100', selectedTimeframe, onSelectTimeframeForChart, isWebMode = false }) => {
   const spec = SYMBOL_SPECS[symbol];
-  const isAlertSymbol = symbol === 'US100' || symbol === 'XAUUSD';
+  const isAlertSymbol = symbol === 'US100' || symbol === 'BTCUSD' || symbol === 'XAUUSD';
   const activeSymbolRef = useRef<TradingSymbol>(symbol);
   activeSymbolRef.current = symbol;
 
@@ -249,10 +249,7 @@ export const MultiTimeframeStatusWindow: React.FC<
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  แสดงแนวโน้มขาขึ้น/ขาลงจากแท่งเทียนปิดเทียบเส้น MA(20) ตัวเดียว ครบ H4 ถึง M1
-                  {isAlertSymbol
-                    ? ' (เปิดแจ้งเตือนเฉพาะ M5 และ M15)'
-                    : ' (BTCUSD ดูกราฟอย่างเดียว · แจ้งเตือนเฉพาะ US100 กับ ทอง)'}
+                  แสดงแนวโน้มขาขึ้น/ขาลงจากแท่งเทียนปิดเทียบเส้น MA(20) ตัวเดียว ครบ H4 ถึง M1 (เปิดแจ้งเตือน M5 และ M15)
                 </p>
               </div>
             </div>

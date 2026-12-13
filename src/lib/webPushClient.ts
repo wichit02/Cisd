@@ -234,16 +234,11 @@ export async function dispatchMobileSignalNotification(params: {
         typeof params.stochK === 'number' && Number.isFinite(params.stochK)
           ? params.stochK.toFixed(2)
           : '-';
+      const condShort = params.signal === 'SELL' ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
       title = `${modePrefix}${
-        params.signal === 'SELL'
-          ? `🔴 ${tf} WPR(14) SELL (> 80)`
-          : `🟢 ${tf} WPR(14) BUY (< 20)`
+        params.signal === 'SELL' ? `🔴 ${tf} ${condShort}` : `🟢 ${tf} ${condShort}`
       } · ${params.symbol}`;
-      body = `${params.symbol} ${tf}: ${
-        params.signal === 'BUY'
-          ? 'WPR(14) ปิดต่ำกว่า 20 (-80)'
-          : 'WPR(14) ปิดสูงกว่า 80 (-20)'
-      } (${wprText}) | ปิด ${params.price.toFixed(2)}`;
+      body = `${params.symbol} ${tf}: ${condShort} (WPR ${wprText}) | ปิด ${params.price.toFixed(2)}`;
       url = `/?tab=${tf.toLowerCase()}&symbol=${encodeURIComponent(params.symbol)}`;
     } else if (params.strategy === 'CISD') {
       title = `${modePrefix}${params.signal === 'SELL' ? '🔴' : '🟢'} ${params.timeframe} CISD ${params.signal} · ${params.symbol}`;
