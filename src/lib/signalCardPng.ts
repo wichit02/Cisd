@@ -253,8 +253,74 @@ export function renderAssetLogoPng(rawSymbol: string, size = 256): Buffer {
   return pngBuffer;
 }
 
+function getCardTheme(symbol: SignalCardSymbol): {
+  bgStart: string;
+  bgMid: string;
+  bgEnd: string;
+  borderColor: string;
+  borderOpacity: string;
+  titleColor: string;
+  bodyColor: string;
+  dividerColor: string;
+  dividerOpacity: string;
+  dotRingColor: string;
+  dotOuterRingColor: string;
+  useTextShadow: boolean;
+} {
+  if (symbol === 'US100') {
+    // Image 2: Nasdaq Blue (#0092BC)
+    return {
+      bgStart: '#0092BC',
+      bgMid: '#0084AC',
+      bgEnd: '#006F94',
+      borderColor: '#7DD3FC',
+      borderOpacity: '0.62',
+      titleColor: '#FFFFFF',
+      bodyColor: '#F0F9FF',
+      dividerColor: '#FFFFFF',
+      dividerOpacity: '0.92',
+      dotRingColor: '#FFFFFF',
+      dotOuterRingColor: 'rgba(0, 38, 54, 0.42)',
+      useTextShadow: true,
+    };
+  }
+  if (symbol === 'XAUUSD') {
+    // Image 3: Metallic Gold (#D8B768 / #CEAA56 / #B9923C)
+    return {
+      bgStart: '#D8B768',
+      bgMid: '#CEAA56',
+      bgEnd: '#B9923C',
+      borderColor: '#FFF3C4',
+      borderOpacity: '0.72',
+      titleColor: '#1A1305',
+      bodyColor: '#261C08',
+      dividerColor: '#261C08',
+      dividerOpacity: '0.78',
+      dotRingColor: '#FFFBEB',
+      dotOuterRingColor: 'rgba(42, 28, 4, 0.42)',
+      useTextShadow: false,
+    };
+  }
+  // Image 4: BTCUSD Orange (#E49744 / #DE9140 / #CB7824)
+  return {
+    bgStart: '#E49744',
+    bgMid: '#DE9140',
+    bgEnd: '#CB7824',
+    borderColor: '#FFE0B5',
+    borderOpacity: '0.68',
+    titleColor: '#1B0F03',
+    bodyColor: '#291706',
+    dividerColor: '#291706',
+    dividerOpacity: '0.78',
+    dotRingColor: '#FFF7ED',
+    dotOuterRingColor: 'rgba(46, 22, 3, 0.42)',
+    useTextShadow: false,
+  };
+}
+
 export function renderSignalCardPng(params: SignalCardParams): Buffer {
   const sym = normalizeSymbol(params.symbol);
+  const theme = getCardTheme(sym);
   const isSell = params.signal === 'SELL';
   const timeDate = params.timestampIso ? new Date(params.timestampIso) : new Date();
   const timeText = Number.isNaN(timeDate.getTime())
@@ -330,31 +396,43 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
       </radialGradient>
     `;
 
+  const textShadowFilter = theme.useTextShadow
+    ? `<filter id="txtShadow_${uid}" x="-5%" y="-15%" width="115%" height="140%">
+         <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#002433" flood-opacity="0.38" />
+       </filter>`
+    : '';
+  const textFilterAttr = theme.useTextShadow ? ` filter="url(#txtShadow_${uid})"` : '';
+
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <defs>
     <linearGradient id="cardBg_${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#22303f" />
-      <stop offset="100%" stop-color="#19232f" />
+      <stop offset="0%" stop-color="${theme.bgStart}" />
+      <stop offset="52%" stop-color="${theme.bgMid}" />
+      <stop offset="100%" stop-color="${theme.bgEnd}" />
     </linearGradient>
+    ${textShadowFilter}
     ${dotDefs}
     ${logoDefs}
   </defs>
 
   <rect x="0" y="0" width="${width}" height="${height}" fill="url(#cardBg_${uid})" />
-  <rect x="1.5" y="1.5" width="${width - 3}" height="${height - 3}" rx="18" fill="none" stroke="#33475c" stroke-width="2" stroke-opacity="0.55" />
+  <rect x="1.5" y="1.5" width="${width - 3}" height="${height - 3}" rx="18" fill="none" stroke="${theme.borderColor}" stroke-width="2.5" stroke-opacity="${theme.borderOpacity}" />
 
-  <circle cx="64" cy="64" r="21" fill="url(#dotGrad_${uid})" />
-  <ellipse cx="58" cy="56" rx="7" ry="4.5" fill="#ffffff" fill-opacity="0.32" transform="rotate(-25 58 56)" />
+  <circle cx="64" cy="65" r="24" fill="${theme.dotOuterRingColor}" />
+  <circle cx="64" cy="64" r="22.5" fill="none" stroke="${theme.dotRingColor}" stroke-width="2.5" stroke-opacity="0.88" />
+  <circle cx="64" cy="64" r="20.5" fill="url(#dotGrad_${uid})" />
+  <ellipse cx="58" cy="56" rx="7" ry="4.5" fill="#ffffff" fill-opacity="0.34" transform="rotate(-25 58 56)" />
 
-  <text x="104" y="77" font-size="35" fill="#ffffff">${renderMixedRuns(headerText, 700)}</text>
+  <text x="106" y="77" font-size="35" fill="${theme.titleColor}"${textFilterAttr}>${renderMixedRuns(headerText, 700)}</text>
 
-  <line x1="44" y1="112" x2="532" y2="112" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" />
+  <line x1="44" y1="112" x2="532" y2="112" stroke="${theme.dividerColor}" stroke-opacity="${theme.dividerOpacity}" stroke-width="3.5" stroke-linecap="round" />
 
-  <text x="44" y="180" font-size="25.5" fill="#f1f5f9">${renderMixedRuns(conditionText, 400)}</text>
-  <text x="44" y="242" font-size="28.5" fill="#f1f5f9">${renderMixedRuns(valueText, 400)}</text>
-  <text x="44" y="304" font-size="28.5" fill="#f1f5f9">${renderMixedRuns(timeLineText, 400)}</text>
+  <text x="44" y="180" font-size="25.5" fill="${theme.bodyColor}"${textFilterAttr}>${renderMixedRuns(conditionText, 400)}</text>
+  <text x="44" y="242" font-size="28.5" fill="${theme.bodyColor}"${textFilterAttr}>${renderMixedRuns(valueText, 400)}</text>
+  <text x="44" y="304" font-size="28.5" fill="${theme.bodyColor}"${textFilterAttr}>${renderMixedRuns(timeLineText, 400)}</text>
 
+  <circle cx="846" cy="244" r="108" fill="#000000" fill-opacity="0.20" />
   ${logoGroup}
 </svg>`;
 
