@@ -2,6 +2,7 @@
   "app": "Cisd เตือน (M15)",
   "monitoredSymbols": [
     "US100",
+    "BTCUSD",
     "XAUUSD"
   ],
   "direction": "both",
