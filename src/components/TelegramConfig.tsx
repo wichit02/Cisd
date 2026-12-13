@@ -70,6 +70,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
   const [m15WprEnabled, setM15WprEnabled] = useState<boolean>(true);
 
   const [hasSavedToken, setHasSavedToken] = useState(false);
+  const [savedTokenValidFormat, setSavedTokenValidFormat] = useState(true);
   const [savedTokenMasked, setSavedTokenMasked] = useState('');
   const [isConfigured, setIsConfigured] = useState(false);
   const [subscribersCount, setSubscribersCount] = useState(0);
@@ -98,6 +99,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       if (!res.ok) return;
       const data = await res.json();
       setHasSavedToken(Boolean(data.telegramHasToken || data.telegramConfigured));
+      setSavedTokenValidFormat(data.telegramTokenValidFormat !== false);
       setSavedTokenMasked(
         typeof data.telegramBotTokenMasked === 'string' ? data.telegramBotTokenMasked : ''
       );
@@ -302,6 +304,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       if (!res.ok) throw new Error(data.error || 'บันทึกการตั้งค่าไม่สำเร็จ');
 
       setHasSavedToken(Boolean(data.telegramHasToken));
+      setSavedTokenValidFormat(data.telegramTokenValidFormat !== false);
       setIsConfigured(Boolean(data.telegramConfigured));
       onConfiguredChange?.(Boolean(data.telegramConfigured));
       const effectiveToken = botToken.trim() || mql5Config.telegramBotToken;
@@ -374,6 +377,7 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
       }
 
       setHasSavedToken(true);
+      setSavedTokenValidFormat(true);
       setIsConfigured(true);
       onConfiguredChange?.(true);
       const effectiveToken = botToken.trim() || mql5Config.telegramBotToken;
@@ -457,25 +461,65 @@ export const TelegramConfig: React.FC<TelegramConfigProps> = ({
           </div>
           <span
             className={`inline-flex items-center gap-1.5 text-[13px] font-semibold ${
-              isConfigured
+              isConfigured && telegramSenderEnabled
                 ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-amber-700 dark:text-amber-400'
+                : hasSavedToken && !savedTokenValidFormat
+                  ? 'text-rose-700 dark:text-rose-400'
+                  : 'text-amber-700 dark:text-amber-400'
             }`}
           >
-            {isConfigured ? (
+            {isConfigured && telegramSenderEnabled ? (
               <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             ) : (
               <AlertCircle className="h-4 w-4 text-amber-500 dark:text-amber-400" />
             )}
-            {isConfigured
-              ? 'เชื่อมต่อแล้ว'
-              : hasSavedToken
-              ? 'รอ Chat ID ตัวเลข'
-              : 'ยังไม่ตั้งค่า'}
+            {hasSavedToken && !savedTokenValidFormat
+              ? 'Token ไม่ครบ (ไม่มี Bot ID:)'
+              : isConfigured && !telegramSenderEnabled
+                ? 'ปิดการส่งบนเครื่องนี้อยู่'
+                : isConfigured
+                  ? 'เชื่อมต่อแล้ว'
+                  : hasSavedToken
+                    ? 'รอ Chat ID ตัวเลข'
+                    : 'ยังไม่ตั้งค่า'}
           </span>
         </div>
 
-        {hasSavedToken && (
+        {hasSavedToken && !savedTokenValidFormat && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50/80 px-3.5 py-2.5 text-xs text-rose-900 dark:border-rose-500/30 dark:bg-rose-950/45 dark:text-rose-200">
+            <span className="font-semibold">
+              Bot Token ที่บันทึกอยู่ไม่สมบูรณ์ ({savedTokenMasked || '••••••••'}) — ทำให้ส่งเข้า Telegram ไม่สำเร็จ (404 Not Found)
+            </span>
+            <span className="block mt-1">
+              Token จาก @BotFather ต้องมีตัวเลข Bot ID และเครื่องหมาย <code className="font-mono font-bold">:</code> นำหน้า เช่น{' '}
+              <code className="font-mono">1234567890:AAFlz8...</code> กรุณานำ Token ฉบับเต็มมากรอกใหม่แล้วกด “บันทึกและทดสอบส่งข้อความ”
+            </span>
+          </div>
+        )}
+
+        {hasSavedToken && savedTokenValidFormat && !telegramSenderEnabled && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/45 dark:text-amber-200">
+            <span>
+              <strong>การส่งเข้า Telegram บนเซิร์ฟเวอร์นี้ถูกปิดอยู่</strong> — สัญญาณจริงจะยังไม่ถูกส่งจนกว่าจะติ๊กเปิดด้านล่าง
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setTelegramSenderEnabled(true);
+                void fetch('/api/monitor/config', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ telegramSenderEnabled: true }),
+                }).catch(() => {});
+              }}
+              className="rounded-md bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
+            >
+              เปิดส่งเข้า Telegram ตอนนี้
+            </button>
+          </div>
+        )}
+
+        {hasSavedToken && savedTokenValidFormat && telegramSenderEnabled && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/45 dark:text-emerald-200">
             <span className="font-semibold">ใช้รหัสเดิมที่บันทึกไว้บนเซิร์ฟเวอร์แล้ว:</span>{' '}
             <span className="font-mono">
