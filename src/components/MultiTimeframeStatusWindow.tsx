@@ -32,12 +32,12 @@ interface MultiTimeframeStatusWindowProps {
 const STATUS_TIMEFRAMES: StatusChartTimeframe[] = ['H4', 'H1', 'M30', 'M15', 'M5', 'M1'];
 
 const TF_LABEL_TH: Record<StatusChartTimeframe, string> = {
-  H4: '4 ชั่วโมง · WPR(14) + MA(20)',
-  H1: '1 ชั่วโมง · WPR(14) + MA(20)',
-  M30: '30 นาที · WPR(14) + MA(20)',
-  M15: '15 นาที · WPR(14) 80/20',
-  M5: '5 นาที · WPR(14) 80/20',
-  M1: '1 นาที · WPR(14) + MA(20)',
+  H4: '4 ชั่วโมง · MA(20)',
+  H1: '1 ชั่วโมง · MA(20)',
+  M30: '30 นาที · MA(20)',
+  M15: '15 นาที · MA(20)',
+  M5: '5 นาที · MA(20)',
+  M1: '1 นาที · MA(20)',
 };
 
 export const MultiTimeframeStatusWindow: React.FC<
@@ -249,9 +249,9 @@ export const MultiTimeframeStatusWindow: React.FC<
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  แนวโน้มขาขึ้น/ขาลงตามปิดแท่งเทียบ MA(20) + ค่า WPR(14) ครบ H4 ถึง M1
+                  แสดงแนวโน้มขาขึ้น/ขาลงจากแท่งเทียนปิดเทียบเส้น MA(20) ตัวเดียว ครบ H4 ถึง M1
                   {isAlertSymbol
-                    ? ' (แจ้งเตือนเฉพาะ M5 และ M15 เมื่อ WPR ปิด > 80 / < 20)'
+                    ? ' (เปิดแจ้งเตือนเฉพาะ M5 และ M15)'
                     : ' (BTCUSD ดูกราฟอย่างเดียว · แจ้งเตือนเฉพาะ US100 กับ ทอง)'}
                 </p>
               </div>
@@ -335,7 +335,7 @@ export const MultiTimeframeStatusWindow: React.FC<
             </span>
             <div>
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400 sm:text-sm">
-                ภาพรวมระบบปัจจุบัน (H4 – M1 · WPR(14) + MA 20)
+                ภาพรวมแนวโน้ม (H4 – M1 · ปิดแท่งเทียบ MA 20)
               </p>
               <p
                 className={`mt-0.5 text-base font-semibold sm:text-lg ${
@@ -372,19 +372,6 @@ export const MultiTimeframeStatusWindow: React.FC<
             const isDown = item?.status === 'DOWN';
             const isSelected = selectedTimeframe === tf;
             const isAlertTf = (tf === 'M5' || tf === 'M15') && isAlertSymbol;
-            const wprVal = item?.wpr14;
-            const wprZoneText =
-              wprVal !== null && wprVal !== undefined
-                ? wprVal > -20
-                  ? 'โซน > 80 (SELL)'
-                  : wprVal < -80
-                  ? 'โซน < 20 (BUY)'
-                  : item?.wprSide === 'BELOW_50'
-                  ? 'ฝั่ง SELL ล่าสุด'
-                  : item?.wprSide === 'ABOVE_50'
-                  ? 'ฝั่ง BUY ล่าสุด'
-                  : 'รอกลับตัว'
-                : '—';
 
             return (
               <button
@@ -410,21 +397,23 @@ export const MultiTimeframeStatusWindow: React.FC<
                       </span>
                     </div>
 
-                    <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
-                      {isAlertTf ? (
-                        <>
-                          <Bell className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                          <span className="text-emerald-700 dark:text-emerald-300">
-                            เปิดแจ้งเตือน WPR &gt; 80 / &lt; 20
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <BellOff className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
-                          <span>ดูกราฟอย่างเดียว (ไม่ส่งแจ้งเตือน)</span>
-                        </>
-                      )}
-                    </div>
+                    {!isWebMode && (
+                      <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+                        {isAlertTf ? (
+                          <>
+                            <Bell className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span className="text-emerald-700 dark:text-emerald-300">
+                              เปิดแจ้งเตือนอัตโนมัติ
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <BellOff className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+                            <span>ดูแนวโน้มอย่างเดียว</span>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {isLoading && !item ? (
@@ -479,35 +468,34 @@ export const MultiTimeframeStatusWindow: React.FC<
                   </span>
                 </div>
 
-                {/* Bottom Metrics Row: WPR(14) + Price / MA(20) */}
+                {/* Bottom Metrics Row: Closed Candle vs MA(20) */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                   <span>
-                    WPR(14):{' '}
+                    ปิดแท่ง:{' '}
                     <span
                       className={`font-semibold ${
-                        wprVal !== null && wprVal !== undefined && wprVal > -20
-                          ? 'text-orange-600 dark:text-orange-400'
-                          : wprVal !== null && wprVal !== undefined && wprVal < -80
-                          ? 'text-emerald-600 dark:text-emerald-400'
+                        isUp
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : isDown
+                          ? 'text-rose-700 dark:text-rose-400'
                           : 'text-slate-800 dark:text-slate-200'
                       }`}
                     >
-                      {wprVal !== null && wprVal !== undefined ? wprVal.toFixed(2) : '—'}
+                      {item?.closedClose !== null && item?.closedClose !== undefined
+                        ? item.closedClose.toFixed(spec.digits)
+                        : item && item.currentPrice > 0
+                        ? item.currentPrice.toFixed(spec.digits)
+                        : '—'}
                     </span>
-                    {!isWebMode && (
-                      <span className="ml-1.5 font-sans text-[11px] text-slate-500 dark:text-slate-400">
-                        · {wprZoneText}
-                      </span>
-                    )}
                   </span>
 
                   <span>
-                    {item && item.currentPrice > 0
-                      ? `${item.currentPrice.toFixed(spec.digits)}`
-                      : '—'}
-                    {item?.ma20 !== null && item?.ma20 !== undefined
-                      ? ` / MA ${item.ma20.toFixed(spec.digits)}`
-                      : ''}
+                    MA(20):{' '}
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      {item?.ma20 !== null && item?.ma20 !== undefined
+                        ? item.ma20.toFixed(spec.digits)
+                        : '—'}
+                    </span>
                   </span>
                 </div>
               </button>
@@ -518,7 +506,7 @@ export const MultiTimeframeStatusWindow: React.FC<
         {!isWebMode && (
           <div className="border-t border-slate-200/70 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-900/60 px-5 py-3.5 text-center text-sm text-slate-600 dark:text-slate-400 sm:px-6 sm:text-left">
             แตะที่การ์ด <span className="font-semibold text-slate-700 dark:text-slate-200">H4 ถึง M1</span>{' '}
-            เพื่อเปิดดูกราฟ WPR(14) + MA(20) แบบละเอียดได้ทันที
+            เพื่อเปิดดูกราฟแบบละเอียดได้ทันที
           </div>
         )}
       </div>
