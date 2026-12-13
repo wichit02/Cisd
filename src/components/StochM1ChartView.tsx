@@ -2083,97 +2083,118 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         </div>
       )}
 
-      {alertToast && (
-        <div
-          className={`${
-            isStacked ? 'order-2 ' : ''
-          }relative rounded-2xl border px-4 py-3.5 text-xs shadow-sm ${
-            alertToast.side === 'ABOVE_50'
-              ? 'border-emerald-500/35 bg-[#1b2836] text-slate-100'
-              : 'border-rose-500/35 bg-[#1b2836] text-slate-100'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setAlertToast(null)}
-            aria-label="ปิดการแจ้งเตือน"
-            className="absolute right-2.5 top-2.5 rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+      {alertToast && (() => {
+        const isUs100 = symbol === 'US100';
+        const isGold = symbol === 'XAUUSD';
+        const cardSurfaceClass = isUs100
+          ? 'border-[#7dd3fc]/60 bg-gradient-to-br from-[#0092BC] via-[#0084AC] to-[#006F94] text-white'
+          : isGold
+            ? 'border-[#fff3c4]/75 bg-gradient-to-br from-[#D8B768] via-[#CEAA56] to-[#B9923C] text-[#1A1305]'
+            : 'border-[#ffe0b5]/75 bg-gradient-to-br from-[#E49744] via-[#DE9140] to-[#CB7824] text-[#1B0F03]';
+        const titleDividerClass = isUs100
+          ? 'border-white/90 text-white'
+          : isGold
+            ? 'border-[#261C08]/75 text-[#1A1305]'
+            : 'border-[#291706]/75 text-[#1B0F03]';
+        const bodyTextClass = isUs100
+          ? 'text-sky-50'
+          : isGold
+            ? 'text-[#261C08]'
+            : 'text-[#291706]';
+        const closeBtnClass = isUs100
+          ? 'text-white/80 hover:bg-white/15 hover:text-white'
+          : 'text-black/70 hover:bg-black/10 hover:text-black';
+        const metaPillClass = isUs100
+          ? 'bg-black/20 text-white/95'
+          : 'bg-black/10 text-black/85';
+
+        return (
+          <div
+            className={`${
+              isStacked ? 'order-2 ' : ''
+            }relative rounded-2xl border px-4 py-3.5 text-xs shadow-sm ${cardSurfaceClass}`}
           >
-            <X className="h-4 w-4" />
-          </button>
+            <button
+              type="button"
+              onClick={() => setAlertToast(null)}
+              aria-label="ปิดการแจ้งเตือน"
+              className={`absolute right-2.5 top-2.5 rounded p-1 ${closeBtnClass}`}
+            >
+              <X className="h-4 w-4" />
+            </button>
 
-          <div className="flex items-end justify-between gap-4 pr-6">
-            <div className="min-w-0 flex-1 space-y-2">
-              <div className="inline-flex flex-wrap items-center gap-2 border-b-2 border-white pb-1.5 font-bold text-[14px] text-white">
-                <span
-                  className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full shadow-xs ${
-                    alertToast.side === 'ABOVE_50'
-                      ? 'bg-[#15e83a] shadow-[#15e83a]/50'
-                      : 'bg-[#ff7e1a] shadow-[#ff7e1a]/50'
-                  }`}
-                />
-                <span>
-                  {alertToast.mode === 'sim' ? '[จำลอง] ' : ''}
-                  {alertToast.side === 'ABOVE_50'
-                    ? `${timeframe} ปิดต่ำ 20`
-                    : `${timeframe} ปิดสูง 80`}{' '}
-                  · {symbol}
-                </span>
-              </div>
-
-              <div className="space-y-0.5 text-[12.5px] leading-snug text-slate-100">
-                <div>
-                  เงื่อนไข ({timeframe}):{' '}
-                  {alertToast.side === 'ABOVE_50'
-                    ? 'WPR(14) ปิดต่ำกว่า 20 (-80) → สัญญาณ BUY (สลับฝั่ง)'
-                    : 'WPR(14) ปิดสูงกว่า 80 (-20) → สัญญาณ SELL (สลับฝั่ง)'}
+            <div className="flex items-end justify-between gap-4 pr-6">
+              <div className="min-w-0 flex-1 space-y-2">
+                <div
+                  className={`inline-flex flex-wrap items-center gap-2 border-b-2 pb-1.5 font-bold text-[14px] ${titleDividerClass}`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white/90 shadow-xs ${
+                      alertToast.side === 'ABOVE_50'
+                        ? 'bg-[#22c55e] shadow-black/30'
+                        : 'bg-[#ef1f32] shadow-black/30'
+                    }`}
+                  />
+                  <span>
+                    {alertToast.mode === 'sim' ? '[จำลอง] ' : ''}
+                    {alertToast.side === 'ABOVE_50'
+                      ? `${timeframe} ปิดต่ำ 20`
+                      : `${timeframe} ปิดสูง 80`}{' '}
+                    · {symbol}
+                  </span>
                 </div>
-                <div>ค่า WPR(14): {alertToast.stochK.toFixed(2)}</div>
-                <div>เวลาปิดแท่ง : {alertToast.timeLabel} น.</div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 pt-0.5 text-[11px]">
-                <span className="inline-flex items-center gap-1">
-                  {alertToast.telegramDelivered ? (
-                    <>
-                      <CheckCircle2 className="h-3.5 w-3.5 text-sky-400" />
-                      <span className="font-medium text-sky-300">
-                        ส่งเข้า Telegram (8217822307) แล้ว
+                <div className={`space-y-0.5 text-[12.5px] leading-snug ${bodyTextClass}`}>
+                  <div>
+                    เงื่อนไข ({timeframe}):{' '}
+                    {alertToast.side === 'ABOVE_50'
+                      ? 'WPR(14) ปิดต่ำกว่า 20 (-80) → สัญญาณ BUY (สลับฝั่ง)'
+                      : 'WPR(14) ปิดสูงกว่า 80 (-20) → สัญญาณ SELL (สลับฝั่ง)'}
+                  </div>
+                  <div>ค่า WPR(14): {alertToast.stochK.toFixed(2)}</div>
+                  <div>เวลาปิดแท่ง : {alertToast.timeLabel} น.</div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
+                  <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${metaPillClass}`}>
+                    {alertToast.telegramDelivered ? (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>ส่งเข้า Telegram (8217822307) แล้ว</span>
+                      </>
+                    ) : alertToast.telegramMissingToken ? (
+                      <button
+                        type="button"
+                        onClick={onGoToTelegram}
+                        className="inline-flex items-center gap-1 font-semibold underline"
+                      >
+                        <AlertCircle className="h-3.5 w-3.5" />
+                        ยังไม่ได้ใส่ Bot Token (คลิกเพื่อตั้งค่า Telegram)
+                      </button>
+                    ) : (
+                      <span>
+                        {alertToast.telegramError || 'กำลังส่งเข้า Telegram...'}
                       </span>
-                    </>
-                  ) : alertToast.telegramMissingToken ? (
-                    <button
-                      type="button"
-                      onClick={onGoToTelegram}
-                      className="inline-flex items-center gap-1 font-semibold text-rose-400 underline"
-                    >
-                      <AlertCircle className="h-3.5 w-3.5" />
-                      ยังไม่ได้ใส่ Bot Token (คลิกเพื่อตั้งค่า Telegram)
-                    </button>
-                  ) : (
-                    <span className="text-slate-400">
-                      {alertToast.telegramError || 'กำลังส่งเข้า Telegram...'}
-                    </span>
-                  )}
-                </span>
-                <span className="text-slate-600">·</span>
-                <span className="inline-flex items-center gap-1 text-slate-300">
-                  <Smartphone className="h-3.5 w-3.5" />
-                  {alertToast.mobileDelivered
-                    ? 'เด้งแจ้งเตือนมือถือแล้ว'
-                    : 'เสียงเตือน 10 วิทำงานแล้ว'}
-                </span>
+                    )}
+                  </span>
+                  <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${metaPillClass}`}>
+                    <Smartphone className="h-3.5 w-3.5" />
+                    {alertToast.mobileDelivered
+                      ? 'เด้งแจ้งเตือนมือถือแล้ว'
+                      : 'เสียงเตือน 10 วิทำงานแล้ว'}
+                  </span>
+                </div>
               </div>
-            </div>
 
-            <img
-              src={`/api/assets/logo/${encodeURIComponent(symbol)}.png`}
-              alt={symbol}
-              className="h-16 w-16 shrink-0 rounded-full object-contain drop-shadow-md sm:h-20 sm:w-20"
-            />
+              <img
+                src={`/api/assets/logo/${encodeURIComponent(symbol)}.png`}
+                alt={symbol}
+                className="h-16 w-16 shrink-0 rounded-full object-contain drop-shadow-md sm:h-20 sm:w-20"
+              />
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {liveError && feedMode === 'live' && (
         <div
