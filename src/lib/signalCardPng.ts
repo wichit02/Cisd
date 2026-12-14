@@ -301,19 +301,19 @@ function getCardTheme(symbol: SignalCardSymbol): {
       useTextShadow: false,
     };
   }
-  // Image 4: BTCUSD Orange (#E49744 / #DE9140 / #CB7824)
+  // BTCUSD: Clean crisp white card so the orange Bitcoin emblem pops
   return {
-    bgStart: '#E49744',
-    bgMid: '#DE9140',
-    bgEnd: '#CB7824',
-    borderColor: '#FFE0B5',
-    borderOpacity: '0.68',
-    titleColor: '#1B0F03',
-    bodyColor: '#291706',
-    dividerColor: '#291706',
-    dividerOpacity: '0.78',
-    dotRingColor: '#FFF7ED',
-    dotOuterRingColor: 'rgba(46, 22, 3, 0.42)',
+    bgStart: '#FFFFFF',
+    bgMid: '#F8FAFC',
+    bgEnd: '#F1F5F9',
+    borderColor: '#CBD5E1',
+    borderOpacity: '0.90',
+    titleColor: '#0F172A',
+    bodyColor: '#1E293B',
+    dividerColor: '#0F172A',
+    dividerOpacity: '0.82',
+    dotRingColor: '#FFFFFF',
+    dotOuterRingColor: 'rgba(15, 23, 42, 0.22)',
     useTextShadow: false,
   };
 }
@@ -432,7 +432,7 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
   <text x="44" y="242" font-size="28.5" fill="${theme.bodyColor}"${textFilterAttr}>${renderMixedRuns(valueText, 400)}</text>
   <text x="44" y="304" font-size="28.5" fill="${theme.bodyColor}"${textFilterAttr}>${renderMixedRuns(timeLineText, 400)}</text>
 
-  <circle cx="846" cy="244" r="108" fill="#000000" fill-opacity="0.20" />
+  <circle cx="846" cy="244" r="108" fill="#000000" fill-opacity="${sym === 'BTCUSD' ? '0.07' : '0.20'}" />
   ${logoGroup}
 </svg>`;
 

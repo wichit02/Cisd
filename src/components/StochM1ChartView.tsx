@@ -2090,23 +2090,27 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           ? 'border-[#7dd3fc]/60 bg-gradient-to-br from-[#0092BC] via-[#0084AC] to-[#006F94] text-white'
           : isGold
             ? 'border-[#fff3c4]/75 bg-gradient-to-br from-[#D8B768] via-[#CEAA56] to-[#B9923C] text-[#1A1305]'
-            : 'border-[#ffe0b5]/75 bg-gradient-to-br from-[#E49744] via-[#DE9140] to-[#CB7824] text-[#1B0F03]';
+            : 'border-slate-200 bg-gradient-to-br from-white via-[#F8FAFC] to-[#F1F5F9] text-slate-900';
         const titleDividerClass = isUs100
           ? 'border-white/90 text-white'
           : isGold
             ? 'border-[#261C08]/75 text-[#1A1305]'
-            : 'border-[#291706]/75 text-[#1B0F03]';
+            : 'border-slate-900/80 text-slate-900';
         const bodyTextClass = isUs100
           ? 'text-sky-50'
           : isGold
             ? 'text-[#261C08]'
-            : 'text-[#291706]';
+            : 'text-slate-800';
         const closeBtnClass = isUs100
           ? 'text-white/80 hover:bg-white/15 hover:text-white'
-          : 'text-black/70 hover:bg-black/10 hover:text-black';
+          : isGold
+            ? 'text-black/70 hover:bg-black/10 hover:text-black'
+            : 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-900';
         const metaPillClass = isUs100
           ? 'bg-black/20 text-white/95'
-          : 'bg-black/10 text-black/85';
+          : isGold
+            ? 'bg-black/10 text-black/85'
+            : 'bg-slate-200/75 text-slate-800';
 
         return (
           <div
@@ -2129,7 +2133,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   className={`inline-flex flex-wrap items-center gap-2 border-b-2 pb-1.5 font-bold text-[14px] ${titleDividerClass}`}
                 >
                   <span
-                    className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white/90 shadow-xs ${
+                    className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full ring-2 ${
+                      isUs100 || isGold ? 'ring-white/90' : 'ring-slate-900/20'
+                    } shadow-xs ${
                       alertToast.side === 'ABOVE_50'
                         ? 'bg-[#22c55e] shadow-black/30'
                         : 'bg-[#ef1f32] shadow-black/30'
