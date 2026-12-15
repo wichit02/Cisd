@@ -280,6 +280,7 @@ interface PersistedServerState {
   wpr8020M5M15MigratedV12?: boolean;
   us100XauOnlyV13?: boolean;
   allThreeSymbolsV14?: boolean;
+  wpr42M5OnlyMigratedV15?: boolean;
   stochM1Enabled: boolean;
   m15WprEnabled: boolean;
   m1AlertEnabled: boolean;
@@ -537,7 +538,8 @@ function loadPersistedState(): PersistedServerState {
       if (
         parsed.wpr14M5MigratedV7 !== true ||
         parsed.m30CisdPullbackMigratedV10 !== true ||
-        parsed.wpr8020M5M15MigratedV12 !== true
+        parsed.wpr8020M5M15MigratedV12 !== true ||
+        parsed.wpr42M5OnlyMigratedV15 !== true
       ) {
         for (const sym of ALL_SYMBOLS) {
           t01BySymbol[sym] = createDefaultSymbolT01State();
@@ -575,14 +577,12 @@ function loadPersistedState(): PersistedServerState {
         wpr8020M5M15MigratedV12: true,
         us100XauOnlyV13: true,
         allThreeSymbolsV14: true,
+        wpr42M5OnlyMigratedV15: true,
         stochM1Enabled:
-          parsed.wpr8020M5M15MigratedV12 === true && typeof parsed.stochM1Enabled === 'boolean'
+          parsed.wpr42M5OnlyMigratedV15 === true && typeof parsed.stochM1Enabled === 'boolean'
             ? parsed.stochM1Enabled
             : true,
-        m15WprEnabled:
-          parsed.wpr8020M5M15MigratedV12 === true && typeof parsed.m15WprEnabled === 'boolean'
-            ? parsed.m15WprEnabled
-            : true,
+        m15WprEnabled: false,
         m1AlertEnabled: false,
         stochM1Direction: normalizedStochDirection,
         t01BySymbol,
@@ -682,7 +682,8 @@ function loadPersistedState(): PersistedServerState {
         parsed.m1AlertMigratedV11 !== true ||
         parsed.wpr8020M5M15MigratedV12 !== true ||
         parsed.us100XauOnlyV13 !== true ||
-        parsed.allThreeSymbolsV14 !== true
+        parsed.allThreeSymbolsV14 !== true ||
+        parsed.wpr42M5OnlyMigratedV15 !== true
       ) {
         savePersistedState(migratedState);
       }
@@ -715,8 +716,9 @@ function loadPersistedState(): PersistedServerState {
     wpr8020M5M15MigratedV12: true,
     us100XauOnlyV13: true,
     allThreeSymbolsV14: true,
+    wpr42M5OnlyMigratedV15: true,
     stochM1Enabled: true,
-    m15WprEnabled: true,
+    m15WprEnabled: false,
     m1AlertEnabled: false,
     stochM1Direction: 'both',
     t01BySymbol: {
@@ -825,7 +827,7 @@ function getCanonicalLiveSignalKey(
   const sym = symbol.toUpperCase();
   const normalizedIso = normalizeLiveBarBucketIso(strategy, tf, timestampIso);
   if (strategy === 'STOCH') {
-    return `live-${tf}-WPR50-${sym}-${normalizedIso}-${signal}`;
+    return `live-${tf}-${tf === 'M5' ? 'WPR42' : 'WPR50'}-${sym}-${normalizedIso}-${signal}`;
   }
   return `live-${tf}-${strategy}-${sym}-${normalizedIso}-${signal}`;
 }
@@ -2301,6 +2303,8 @@ function detectStochServer(
     excludeLastBar: true,
     initialSide,
     signalMode,
+    signalPeriod: signalMode === 'wpr_80_20_flip' ? 42 : 14,
+    includeWpr42: signalMode === 'wpr_80_20_flip',
     m30BiasByBar,
     fixedM30Bias,
   });
@@ -3086,7 +3090,7 @@ function getCfdStreamBars(symbol: TradingSymbol, timeframe: CisdTimeframe): Stre
 
 function getCfdStreamM5Bars(symbol: TradingSymbol): StreamOhlcBar[] {
   const st = cfdStreamBySymbol[symbol];
-  if (st.barsM5.size >= 14) {
+  if (st.barsM5.size >= 42) {
     return [...st.barsM5.values()].sort((a, b) => a.tsSec - b.tsSec);
   }
   return [...st.barsM1.values()].sort((a, b) => a.tsSec - b.tsSec);
@@ -3393,7 +3397,7 @@ function buildStochM1FeedFromBars(params: {
   if (recentSlice.length < 14) return null;
 
   const sigMode: StochSignalMode =
-    timeframe === 'M5' || timeframe === 'M15' ? 'wpr_80_20_flip' : 'wpr_50_cross';
+    timeframe === 'M5' ? 'wpr_80_20_flip' : 'wpr_50_cross';
   const m30Timeline = {
     m30BiasByBar: undefined,
     m30CisdTrend: null as M30CisdBias,
@@ -3430,18 +3434,8 @@ function buildStochM1FeedFromBars(params: {
     fetchedAt: new Date().toISOString(),
     bars: detected.bars,
     currentSide: detected.currentSide,
-    serverLastSide:
-      timeframe === 'M15'
-        ? symState.m15LastSide
-        : timeframe === 'M5'
-        ? symState.stochM1LastSide
-        : null,
-    serverLastAlertBarIso:
-      timeframe === 'M15'
-        ? symState.m15LastAlertBarIso
-        : timeframe === 'M5'
-        ? symState.stochM1LastAlertBarIso
-        : null,
+    serverLastSide: timeframe === 'M5' ? symState.stochM1LastSide : null,
+    serverLastAlertBarIso: timeframe === 'M5' ? symState.stochM1LastAlertBarIso : null,
     latestStochK: detected.latestStochK,
     latestClosedStochK: detected.latestClosedStochK,
     lastSwitchInfo: detected.lastSwitchInfo,
@@ -3633,18 +3627,8 @@ async function getLiveStochM1Feed(
     const symState = getOrCreateT01State(symbol);
     return {
       ...cached.data,
-      serverLastSide:
-        timeframe === 'M15'
-          ? symState.m15LastSide
-          : timeframe === 'M5'
-          ? symState.stochM1LastSide
-          : null,
-      serverLastAlertBarIso:
-        timeframe === 'M15'
-          ? symState.m15LastAlertBarIso
-          : timeframe === 'M5'
-          ? symState.stochM1LastAlertBarIso
-          : null,
+      serverLastSide: timeframe === 'M5' ? symState.stochM1LastSide : null,
+      serverLastAlertBarIso: timeframe === 'M5' ? symState.stochM1LastAlertBarIso : null,
       t01State: getT01StateSnapshot(symbol),
     };
   }
@@ -3656,18 +3640,8 @@ async function getLiveStochM1Feed(
     const symState = getOrCreateT01State(symbol);
     return {
       ...result,
-      serverLastSide:
-        timeframe === 'M15'
-          ? symState.m15LastSide
-          : timeframe === 'M5'
-          ? symState.stochM1LastSide
-          : null,
-      serverLastAlertBarIso:
-        timeframe === 'M15'
-          ? symState.m15LastAlertBarIso
-          : timeframe === 'M5'
-          ? symState.stochM1LastAlertBarIso
-          : null,
+      serverLastSide: timeframe === 'M5' ? symState.stochM1LastSide : null,
+      serverLastAlertBarIso: timeframe === 'M5' ? symState.stochM1LastAlertBarIso : null,
       t01State: getT01StateSnapshot(symbol),
     };
   }
@@ -3684,9 +3658,9 @@ async function getLiveStochM1Feed(
         rawBridgeBars = xmBridge.barsByTf.M1.length >= 14 ? xmBridge.barsByTf.M1 : [];
       } else if (timeframe === 'M5') {
         rawBridgeBars =
-          xmBridge.barsByTf.M5.length >= 14
+          xmBridge.barsByTf.M5.length >= 42
             ? xmBridge.barsByTf.M5
-            : xmBridge.barsByTf.M1.length >= 70
+            : xmBridge.barsByTf.M1.length >= 210
             ? xmBridge.barsByTf.M1
             : [];
       } else if (timeframe === 'M15') {
@@ -3962,11 +3936,12 @@ function formatTelegramSignalMessage(params: {
   if (params.strategy === 'STOCH') {
     const isSell = params.signal === 'SELL';
     const tf = (params.timeframe || 'M5').toUpperCase() === 'M15' ? 'M15' : 'M5';
+    const wprPeriod = tf === 'M5' ? 42 : 14;
     const condShort = isSell ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
     const header = isSell ? `🔴 ${tf} ${condShort}` : `🟢 ${tf} ${condShort}`;
     const conditionLine = isSell
-      ? `เงื่อนไข (${tf}): WPR(14) ปิดสูงกว่า 80 (-20)`
-      : `เงื่อนไข (${tf}): WPR(14) ปิดต่ำกว่า 20 (-80)`;
+      ? `เงื่อนไข (${tf}): WPR(${wprPeriod}) ปิดสูงกว่า 80 (-20)`
+      : `เงื่อนไข (${tf}): WPR(${wprPeriod}) ปิดต่ำกว่า 20 (-80)`;
     const wprText =
       typeof params.stochK === 'number' && Number.isFinite(params.stochK)
         ? params.stochK.toFixed(2)
@@ -3977,7 +3952,7 @@ function formatTelegramSignalMessage(params: {
       `<b>${simTag}${header}  ·  ${escapeTelegramHtml(params.symbol)}</b>`,
       '──────────────',
       escapeTelegramHtml(conditionLine),
-      `ค่า WPR(14): ${escapeTelegramHtml(wprText)}`,
+      `ค่า WPR(${wprPeriod}): ${escapeTelegramHtml(wprText)}`,
       `เวลาปิดแท่ง : ${escapeTelegramHtml(timeText)} น.`,
     ].join('\n');
   }
@@ -4405,10 +4380,7 @@ async function broadcastWebPush(payload: {
 }
 
 async function runBackgroundMonitorCycle() {
-  if (
-    (!persisted.stochM1Enabled && !persisted.m15WprEnabled) ||
-    monitorRuntime.isRunningCycle
-  ) {
+  if (!persisted.stochM1Enabled || monitorRuntime.isRunningCycle) {
     return;
   }
   const activeSymbols = sanitizeAlertSymbols(persisted.symbols);
@@ -4416,8 +4388,7 @@ async function runBackgroundMonitorCycle() {
   const waitingForColdStream = activeSymbols.some(
     (s) =>
       !isXmBridgeActive(s) &&
-      cfdStreamBySymbol[s].barsM5.size < 14 &&
-      cfdStreamBySymbol[s].barsM15.size < 14
+      cfdStreamBySymbol[s].barsM5.size < 45
   );
   if (waitingForColdStream && Date.now() - monitorRuntime.serverBootMs < 6000) {
     return;
@@ -4426,259 +4397,229 @@ async function runBackgroundMonitorCycle() {
   monitorRuntime.lastCheckedMs = Date.now();
   monitorRuntime.lastCheckedAt = new Date().toISOString();
 
-  const alertTimeframes: Array<'M5' | 'M15'> = [];
-  if (persisted.stochM1Enabled) alertTimeframes.push('M5');
-  if (persisted.m15WprEnabled) alertTimeframes.push('M15');
+  const tf = 'M5' as const;
+  const bucketMinutes = 5;
+  const maxFeedRelMin = 12;
+  const maxCloseAgeMin = 6.0;
+  const SEED_VERSION = 'M5_WPR42_80_20_V15';
 
   try {
     await Promise.all(
       activeSymbols.map(async (sym) => {
         const symState = getOrCreateT01State(sym);
 
-        for (const tf of alertTimeframes) {
-          const isM15 = tf === 'M15';
-          const bucketMinutes = isM15 ? 15 : 5;
-          const maxFeedRelMin = isM15 ? 36 : 12;
-          const maxCloseAgeMin = isM15 ? 18.0 : 6.0;
-          const SEED_VERSION = isM15 ? 'M15_WPR14_80_20_V12' : 'M5_WPR14_80_20_V12';
+        try {
+          const stochFeed = await getLiveStochM1Feed(sym, false, tf);
+          const stochBars = stochFeed.bars;
+          if (stochBars.length < 45) return;
 
-          try {
-            const stochFeed = await getLiveStochM1Feed(sym, false, tf);
-            const stochBars = stochFeed.bars;
-            if (stochBars.length < 20) continue;
-
-            const currentSeededVersion = isM15
-              ? symState.m15SeededVersion
-              : symState.t01SeededHistoryForBiasIso;
-
-            if (currentSeededVersion !== SEED_VERSION) {
-              let replaySide: StochSide | null = null;
-              let lastSeededIso: string | null = null;
-              for (let i = 0; i < stochBars.length - 1; i++) {
-                const b = stochBars[i];
-                if (b.stochK === null) continue;
-                const bCloseMs = new Date(b.timestampIso).getTime() + bucketMinutes * 60000;
-                if (
-                  i === stochBars.length - 2 &&
-                  bCloseMs >= monitorRuntime.serverBootMs - 5_000 &&
-                  Date.now() - bCloseMs <= maxCloseAgeMin * 60_000
-                ) {
-                  continue;
-                }
-                lastSeededIso = b.timestampIso;
-                const stepped = stepWpr8020FlipBar(replaySide, b.stochK);
-                replaySide = stepped.nextSide;
-              }
-
-              if (isM15) {
-                symState.m15LastSide = replaySide;
-                if (lastSeededIso) symState.m15LastProcessedBarIso = lastSeededIso;
-                symState.m15SeededVersion = SEED_VERSION;
-              } else {
-                symState.stochM1LastSide = replaySide;
-                if (lastSeededIso) symState.t01LastProcessedM1BarIso = lastSeededIso;
-                symState.t01SeededHistoryForBiasIso = SEED_VERSION;
-              }
-              syncPersistence();
-            }
-
-            const latestBarMs = new Date(
-              stochBars[stochBars.length - 1].timestampIso
-            ).getTime();
-            const candidateClosed = [
-              stochBars[stochBars.length - 3],
-              stochBars[stochBars.length - 2],
-            ];
-
-            for (const closedBar of candidateClosed) {
-              if (!closedBar || closedBar.stochK === null) continue;
-              const barMs = new Date(closedBar.timestampIso).getTime();
-              const barCloseMs = barMs + bucketMinutes * 60000;
-              const feedRelMinutes = (latestBarMs - barMs) / 60000;
-              const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
+          if (symState.t01SeededHistoryForBiasIso !== SEED_VERSION) {
+            let replaySide: StochSide | null = null;
+            let lastSeededIso: string | null = null;
+            for (let i = 0; i < stochBars.length - 1; i++) {
+              const b = stochBars[i];
+              const wpr42 = b.wpr42 ?? null;
+              if (wpr42 === null) continue;
+              const bCloseMs = new Date(b.timestampIso).getTime() + bucketMinutes * 60000;
               if (
-                feedRelMinutes > maxFeedRelMin ||
-                closeAgeMinutes < -0.05 ||
-                closeAgeMinutes > maxCloseAgeMin ||
-                barCloseMs < monitorRuntime.serverBootMs - 5_000
+                i === stochBars.length - 2 &&
+                bCloseMs >= monitorRuntime.serverBootMs - 5_000 &&
+                Date.now() - bCloseMs <= maxCloseAgeMin * 60_000
               ) {
                 continue;
               }
-
-              const lastProcIso = isM15
-                ? symState.m15LastProcessedBarIso
-                : symState.t01LastProcessedM1BarIso;
-              const lastProcMs = lastProcIso ? new Date(lastProcIso).getTime() : 0;
-              if (barMs <= lastProcMs) continue;
-
-              if (isM15) {
-                symState.m15LastProcessedBarIso = closedBar.timestampIso;
-              } else {
-                symState.t01LastProcessedM1BarIso = closedBar.timestampIso;
-              }
-
-              const currentSide = isM15 ? symState.m15LastSide : symState.stochM1LastSide;
-              const { nextSide, firedSignal } = stepWpr8020FlipBar(
-                currentSide,
-                closedBar.stochK
-              );
-
-              if (!firedSignal || !nextSide) {
-                syncPersistence();
-                continue;
-              }
-
-              // Strict same-side lock: update side immediately so same-side bars never alert again
-              if (isM15) {
-                symState.m15LastSide = nextSide;
-              } else {
-                symState.stochM1LastSide = nextSide;
-              }
-
-              const signal: 'BUY' | 'SELL' = firedSignal;
-              const dedupeKey = getCanonicalLiveSignalKey(
-                'STOCH',
-                tf,
-                sym,
-                closedBar.timestampIso,
-                signal
-              );
-              const eventId = `${tf}-WPR-${sym}-${closedBar.timestampIso}-${signal}`;
-              const alreadyRecorded = persisted.events.some(
-                (e) =>
-                  e.symbol === sym &&
-                  e.strategy === 'STOCH' &&
-                  (e.timeframe || 'M5').toUpperCase() === tf &&
-                  e.signal === signal &&
-                  e.id &&
-                  e.id.includes(closedBar.timestampIso)
-              );
-              const lastAlertBarIso = isM15
-                ? symState.m15LastAlertBarIso
-                : symState.stochM1LastAlertBarIso;
-
-              if (
-                closedBar.timestampIso === lastAlertBarIso ||
-                monitorRuntime.dispatchedLiveSignalKeys.has(dedupeKey) ||
-                persisted.dispatchedKeys.includes(dedupeKey) ||
-                alreadyRecorded
-              ) {
-                syncPersistence();
-                continue;
-              }
-
-              if (isM15) {
-                symState.m15LastAlertBarIso = closedBar.timestampIso;
-              } else {
-                symState.stochM1LastAlertBarIso = closedBar.timestampIso;
-                symState.t01LastAlertBarIso = closedBar.timestampIso;
-              }
-              markLiveSignalDispatched(dedupeKey, false);
-              syncPersistence();
-
-              const dirMatch =
-                persisted.stochM1Direction === 'both' ||
-                (persisted.stochM1Direction === 'below50_only' && signal === 'SELL') ||
-                (persisted.stochM1Direction === 'above50_only' && signal === 'BUY');
-              if (!dirMatch) {
-                continue;
-              }
-
-              const condShort = signal === 'SELL' ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
-              const title =
-                signal === 'SELL'
-                  ? `🔴 ${tf} ${condShort} · ${sym}`
-                  : `🟢 ${tf} ${condShort} · ${sym}`;
-              const body = `${sym} ${tf}: ${condShort} (WPR ${closedBar.stochK.toFixed(
-                2
-              )}) | ปิด ${closedBar.close.toFixed(2)}`;
-
-              const canSendTelegram =
-                persisted.telegramSenderEnabled &&
-                Boolean(persisted.telegramBotToken && persisted.telegramChatId);
-
-              const sendTelegramLogoCard = () =>
-                sendTelegramPhotoCard(
-                  persisted.telegramBotToken,
-                  persisted.telegramChatId,
-                  {
-                    symbol: sym,
-                    strategy: 'STOCH',
-                    timeframe: tf,
-                    signal,
-                    stochK: closedBar.stochK,
-                    timestampIso: closedBar.timestampIso,
-                    mode: 'live',
-                  },
-                  '',
-                  { dedupeKey, dedupeWindowMs: (isM15 ? 30 : 15) * 60 * 1000 }
-                );
-
-              let deliveredWebPushCount = 0;
-              let deliveredToNtfy = false;
-              let tgRes: { ok: boolean; error?: string } = { ok: false, error: undefined };
-
-              if (canSendTelegram && persisted.telegramMode === 'always') {
-                const [pushCount, ntfyOk, photoRes] = await Promise.all([
-                  broadcastWebPush({
-                    title,
-                    body,
-                    tag: `${tf.toLowerCase()}-wpr-${sym}-${closedBar.timestampIso}-${signal}`,
-                    url: `/?tab=${tf.toLowerCase()}&symbol=${encodeURIComponent(sym)}`,
-                    icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
-                  }),
-                  persisted.ntfyTopic
-                    ? sendNtfyPush(persisted.ntfyTopic, title, body)
-                    : Promise.resolve(false),
-                  sendTelegramLogoCard(),
-                ]);
-                deliveredWebPushCount = pushCount;
-                deliveredToNtfy = ntfyOk;
-                tgRes = photoRes;
-              } else {
-                const [pushCount, ntfyOk] = await Promise.all([
-                  broadcastWebPush({
-                    title,
-                    body,
-                    tag: `${tf.toLowerCase()}-wpr-${sym}-${closedBar.timestampIso}-${signal}`,
-                    url: `/?tab=${tf.toLowerCase()}&symbol=${encodeURIComponent(sym)}`,
-                    icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
-                  }),
-                  persisted.ntfyTopic
-                    ? sendNtfyPush(persisted.ntfyTopic, title, body)
-                    : Promise.resolve(false),
-                ]);
-                deliveredWebPushCount = pushCount;
-                deliveredToNtfy = ntfyOk;
-                if (canSendTelegram && deliveredWebPushCount === 0) {
-                  tgRes = await sendTelegramLogoCard();
-                }
-              }
-
-              persisted.events.unshift({
-                id: eventId,
-                timestamp: new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }),
-                symbol: sym,
-                timeframe: tf,
-                strategy: 'STOCH',
-                signal,
-                aoPrev: 0,
-                aoCurr: 0,
-                stochK: closedBar.stochK,
-                stochSide: nextSide,
-                price: closedBar.close,
-                deliveredToNtfy,
-                deliveredToTelegram: tgRes.ok,
-                deliveredWebPushCount,
-                ...(tgRes.error ? { telegramError: tgRes.error } : {}),
-              });
-              persisted.events = persisted.events.slice(0, 30);
-              syncPersistence();
-              scheduleGithubAutoSync('signal-event', 1000);
+              lastSeededIso = b.timestampIso;
+              const stepped = stepWpr8020FlipBar(replaySide, wpr42);
+              replaySide = stepped.nextSide;
             }
-          } catch {
-            // Keep polling WPR on next cycle
+
+            symState.stochM1LastSide = replaySide;
+            if (lastSeededIso) symState.t01LastProcessedM1BarIso = lastSeededIso;
+            symState.t01SeededHistoryForBiasIso = SEED_VERSION;
+            syncPersistence();
           }
+
+          const latestBarMs = new Date(
+            stochBars[stochBars.length - 1].timestampIso
+          ).getTime();
+          const candidateClosed = [
+            stochBars[stochBars.length - 3],
+            stochBars[stochBars.length - 2],
+          ];
+
+          for (const closedBar of candidateClosed) {
+            const closedWpr42 = closedBar?.wpr42 ?? null;
+            if (!closedBar || closedWpr42 === null) continue;
+            const barMs = new Date(closedBar.timestampIso).getTime();
+            const barCloseMs = barMs + bucketMinutes * 60000;
+            const feedRelMinutes = (latestBarMs - barMs) / 60000;
+            const closeAgeMinutes = (Date.now() - barCloseMs) / 60000;
+            if (
+              feedRelMinutes > maxFeedRelMin ||
+              closeAgeMinutes < -0.05 ||
+              closeAgeMinutes > maxCloseAgeMin ||
+              barCloseMs < monitorRuntime.serverBootMs - 5_000
+            ) {
+              continue;
+            }
+
+            const lastProcIso = symState.t01LastProcessedM1BarIso;
+            const lastProcMs = lastProcIso ? new Date(lastProcIso).getTime() : 0;
+            if (barMs <= lastProcMs) continue;
+
+            symState.t01LastProcessedM1BarIso = closedBar.timestampIso;
+
+            const currentSide = symState.stochM1LastSide;
+            const { nextSide, firedSignal } = stepWpr8020FlipBar(
+              currentSide,
+              closedWpr42
+            );
+
+            if (!firedSignal || !nextSide) {
+              syncPersistence();
+              continue;
+            }
+
+            // Strict same-side lock: update side immediately so same-side bars never alert again
+            symState.stochM1LastSide = nextSide;
+
+            const signal: 'BUY' | 'SELL' = firedSignal;
+            const dedupeKey = getCanonicalLiveSignalKey(
+              'STOCH',
+              tf,
+              sym,
+              closedBar.timestampIso,
+              signal
+            );
+            const eventId = `${tf}-WPR-${sym}-${closedBar.timestampIso}-${signal}`;
+            const alreadyRecorded = persisted.events.some(
+              (e) =>
+                e.symbol === sym &&
+                e.strategy === 'STOCH' &&
+                (e.timeframe || 'M5').toUpperCase() === tf &&
+                e.signal === signal &&
+                e.id &&
+                e.id.includes(closedBar.timestampIso)
+            );
+            const lastAlertBarIso = symState.stochM1LastAlertBarIso;
+
+            if (
+              closedBar.timestampIso === lastAlertBarIso ||
+              monitorRuntime.dispatchedLiveSignalKeys.has(dedupeKey) ||
+              persisted.dispatchedKeys.includes(dedupeKey) ||
+              alreadyRecorded
+            ) {
+              syncPersistence();
+              continue;
+            }
+
+            symState.stochM1LastAlertBarIso = closedBar.timestampIso;
+            symState.t01LastAlertBarIso = closedBar.timestampIso;
+            markLiveSignalDispatched(dedupeKey, false);
+            syncPersistence();
+
+            const dirMatch =
+              persisted.stochM1Direction === 'both' ||
+              (persisted.stochM1Direction === 'below50_only' && signal === 'SELL') ||
+              (persisted.stochM1Direction === 'above50_only' && signal === 'BUY');
+            if (!dirMatch) {
+              continue;
+            }
+
+            const condShort = signal === 'SELL' ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
+            const title =
+              signal === 'SELL'
+                ? `🔴 ${tf} ${condShort} · ${sym}`
+                : `🟢 ${tf} ${condShort} · ${sym}`;
+            const body = `${sym} ${tf}: ${condShort} (WPR42 ${closedWpr42.toFixed(
+              2
+            )}) | ปิด ${closedBar.close.toFixed(2)}`;
+
+            const canSendTelegram =
+              persisted.telegramSenderEnabled &&
+              Boolean(persisted.telegramBotToken && persisted.telegramChatId);
+
+            const sendTelegramLogoCard = () =>
+              sendTelegramPhotoCard(
+                persisted.telegramBotToken,
+                persisted.telegramChatId,
+                {
+                  symbol: sym,
+                  strategy: 'STOCH',
+                  timeframe: tf,
+                  signal,
+                  stochK: closedWpr42,
+                  timestampIso: closedBar.timestampIso,
+                  mode: 'live',
+                },
+                '',
+                { dedupeKey, dedupeWindowMs: 15 * 60 * 1000 }
+              );
+
+            let deliveredWebPushCount = 0;
+            let deliveredToNtfy = false;
+            let tgRes: { ok: boolean; error?: string } = { ok: false, error: undefined };
+
+            if (canSendTelegram && persisted.telegramMode === 'always') {
+              const [pushCount, ntfyOk, photoRes] = await Promise.all([
+                broadcastWebPush({
+                  title,
+                  body,
+                  tag: `${tf.toLowerCase()}-wpr-${sym}-${closedBar.timestampIso}-${signal}`,
+                  url: `/?tab=${tf.toLowerCase()}&symbol=${encodeURIComponent(sym)}`,
+                  icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
+                }),
+                persisted.ntfyTopic
+                  ? sendNtfyPush(persisted.ntfyTopic, title, body)
+                  : Promise.resolve(false),
+                sendTelegramLogoCard(),
+              ]);
+              deliveredWebPushCount = pushCount;
+              deliveredToNtfy = ntfyOk;
+              tgRes = photoRes;
+            } else {
+              const [pushCount, ntfyOk] = await Promise.all([
+                broadcastWebPush({
+                  title,
+                  body,
+                  tag: `${tf.toLowerCase()}-wpr-${sym}-${closedBar.timestampIso}-${signal}`,
+                  url: `/?tab=${tf.toLowerCase()}&symbol=${encodeURIComponent(sym)}`,
+                  icon: `/api/assets/logo/${encodeURIComponent(sym)}.png`,
+                }),
+                persisted.ntfyTopic
+                  ? sendNtfyPush(persisted.ntfyTopic, title, body)
+                  : Promise.resolve(false),
+              ]);
+              deliveredWebPushCount = pushCount;
+              deliveredToNtfy = ntfyOk;
+              if (canSendTelegram && deliveredWebPushCount === 0) {
+                tgRes = await sendTelegramLogoCard();
+              }
+            }
+
+            persisted.events.unshift({
+              id: eventId,
+              timestamp: new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }),
+              symbol: sym,
+              timeframe: tf,
+              strategy: 'STOCH',
+              signal,
+              aoPrev: 0,
+              aoCurr: 0,
+              stochK: closedWpr42,
+              stochSide: nextSide,
+              price: closedBar.close,
+              deliveredToNtfy,
+              deliveredToTelegram: tgRes.ok,
+              deliveredWebPushCount,
+              ...(tgRes.error ? { telegramError: tgRes.error } : {}),
+            });
+            persisted.events = persisted.events.slice(0, 30);
+            syncPersistence();
+            scheduleGithubAutoSync('signal-event', 1000);
+          }
+        } catch {
+          // Keep polling WPR on next cycle
         }
       })
     );
@@ -5183,11 +5124,11 @@ async function startServer() {
             }
           }
 
-          const isAlertTf = tf === 'M5' || tf === 'M15';
+          const isAlertTf = tf === 'M5';
           const alertsEnabled =
             alertsAllowedForSymbol &&
             isAlertTf &&
-            (tf === 'M5' ? persisted.stochM1Enabled : persisted.m15WprEnabled);
+            persisted.stochM1Enabled;
 
           return {
             timeframe: tf,
@@ -5198,6 +5139,8 @@ async function startServer() {
             ma20: closedBar?.ma20 ?? latestBar?.ma20 ?? null,
             wpr14: latestBar?.stochK ?? feed.latestStochK ?? null,
             closedWpr14: closedBar?.stochK ?? feed.latestClosedStochK ?? null,
+            wpr42: latestBar?.wpr42 ?? null,
+            closedWpr42: closedBar?.wpr42 ?? null,
             wprSide: isAlertTf ? feed.serverLastSide ?? feed.currentSide : feed.currentSide,
             lastSwitchInfo: isAlertTf ? feed.lastSwitchInfo : null,
             alertsEnabled,
@@ -5370,7 +5313,7 @@ async function startServer() {
     let okCount = 0;
     const payload = JSON.stringify({
       title: 'เชื่อมต่อแจ้งเตือนเข้ามือถือสำเร็จ',
-      body: 'เซิร์ฟเวอร์เชื่อมต่อมือถือเครื่องนี้แล้ว พร้อมรับสัญญาณ WPR(14) M5 & M15 (> 80 / < 20)',
+      body: 'เซิร์ฟเวอร์เชื่อมต่อมือถือเครื่องนี้แล้ว พร้อมรับสัญญาณ M5 WPR(42) (> 80 / < 20)',
       tag: `mobile-test-${Date.now()}`,
       url: '/?tab=m5',
     });
@@ -5473,13 +5416,12 @@ async function startServer() {
     persisted.m15StandaloneDefaultedV2 = true;
     persisted.m30CisdPullbackMigratedV10 = true;
     persisted.wpr8020M5M15MigratedV12 = true;
+    persisted.wpr42M5OnlyMigratedV15 = true;
     persisted.m30CisdEnabled = false;
     persisted.m1AlertEnabled = false;
+    persisted.m15WprEnabled = false;
     if (typeof body.stochM1Enabled === 'boolean') {
       persisted.stochM1Enabled = body.stochM1Enabled;
-    }
-    if (typeof body.m15WprEnabled === 'boolean') {
-      persisted.m15WprEnabled = body.m15WprEnabled;
     }
     if (body.stochM1Direction === 'both') {
       persisted.stochM1Direction = 'both';
@@ -5589,7 +5531,7 @@ async function startServer() {
 
     syncPersistence();
 
-    if (persisted.stochM1Enabled || persisted.m15WprEnabled) {
+    if (persisted.stochM1Enabled) {
       void runBackgroundMonitorCycle();
     }
 
@@ -5715,8 +5657,8 @@ async function startServer() {
     }
     const ok = await sendNtfyPush(
       topic,
-      'WPR(14) Test Alert',
-      'เชื่อมต่อการแจ้งเตือนอัตโนมัติ (M5 & M15 WPR 80/20) เข้ามือถือ Android สำเร็จ'
+      'WPR(42) Test Alert',
+      'เชื่อมต่อการแจ้งเตือนอัตโนมัติ (M5 WPR(42) 80/20) เข้ามือถือ Android สำเร็จ'
     );
     if (!ok) {
       res.status(502).json({ error: 'ส่งสัญญาณทดสอบไปยัง ntfy ไม่สำเร็จ' });
@@ -5812,12 +5754,12 @@ async function startServer() {
     const mode = body.mode === 'live' ? 'live' : 'sim';
     const timestampIso = String(body.timestampIso || new Date().toISOString());
 
-    // Alerts are restricted strictly to WPR(14) on M5 and M15, and US100 & XAUUSD only
+    // Alerts are restricted strictly to WPR(42) on M5 for allowed symbols
     if (!ALLOWED_ALERT_SYMBOLS.includes(symKey)) {
       res.json({ ok: false, skipped: true, reason: 'symbol_alerts_disabled' });
       return;
     }
-    if (strategy !== 'STOCH' || (timeframe !== 'M5' && timeframe !== 'M15')) {
+    if (strategy !== 'STOCH' || timeframe !== 'M5') {
       res.json({
         ok: false,
         skipped: true,
@@ -5831,7 +5773,6 @@ async function startServer() {
       return;
     }
 
-    const isM15Tf = timeframe === 'M15';
     const canonicalLiveKey =
       mode === 'live'
         ? getCanonicalLiveSignalKey('STOCH', timeframe, symbol, timestampIso, signal)
@@ -5844,29 +5785,23 @@ async function startServer() {
         return;
       }
       const reqBarMs = new Date(timestampIso).getTime();
-      const barMinutes = isM15Tf ? 15 : 5;
-      const maxAgeMin = isM15Tf ? 18.0 : 6.0;
+      const barMinutes = 5;
+      const maxAgeMin = 6.0;
       const reqCloseMs = reqBarMs + barMinutes * 60000;
       const reqCloseAgeMin = (Date.now() - reqCloseMs) / 60000;
       if (!Number.isFinite(reqBarMs) || reqCloseAgeMin < -0.5 || reqCloseAgeMin > maxAgeMin) {
         res.json({ ok: false, skipped: true, reason: 'stale_bar' });
         return;
       }
-      if (isM15Tf && !persisted.m15WprEnabled) {
-        res.json({ ok: false, skipped: true, reason: 'stoch_m15_disabled' });
-        return;
-      }
-      if (!isM15Tf && !persisted.stochM1Enabled) {
+      if (!persisted.stochM1Enabled) {
         res.json({ ok: false, skipped: true, reason: 'stoch_m5_disabled' });
         return;
       }
 
       const targetSide: StochSide = signal === 'SELL' ? 'BELOW_50' : 'ABOVE_50';
-      const currentSideForTf = isM15Tf ? symState.m15LastSide : symState.stochM1LastSide;
+      const currentSideForTf = symState.stochM1LastSide;
       const lockedSameSide = currentSideForTf === targetSide;
-      const lastAlertIsoForTf = isM15Tf
-        ? symState.m15LastAlertBarIso
-        : symState.stochM1LastAlertBarIso;
+      const lastAlertIsoForTf = symState.stochM1LastAlertBarIso;
       const alreadyAlerted = persisted.events.some(
         (e) =>
           e.symbol === symbol &&
@@ -5909,25 +5844,14 @@ async function startServer() {
         return;
       }
 
-      if (isM15Tf) {
-        symState.m15LastSide = targetSide;
-        symState.m15LastAlertBarIso = timestampIso;
-        const prevProcMs = symState.m15LastProcessedBarIso
-          ? new Date(symState.m15LastProcessedBarIso).getTime()
-          : 0;
-        if (Number.isFinite(reqBarMs) && reqBarMs > prevProcMs) {
-          symState.m15LastProcessedBarIso = timestampIso;
-        }
-      } else {
-        symState.t01LastAlertBarIso = timestampIso;
-        symState.stochM1LastSide = targetSide;
-        symState.stochM1LastAlertBarIso = timestampIso;
-        const prevProcMs = symState.t01LastProcessedM1BarIso
-          ? new Date(symState.t01LastProcessedM1BarIso).getTime()
-          : 0;
-        if (Number.isFinite(reqBarMs) && reqBarMs > prevProcMs) {
-          symState.t01LastProcessedM1BarIso = timestampIso;
-        }
+      symState.t01LastAlertBarIso = timestampIso;
+      symState.stochM1LastSide = targetSide;
+      symState.stochM1LastAlertBarIso = timestampIso;
+      const prevProcMs = symState.t01LastProcessedM1BarIso
+        ? new Date(symState.t01LastProcessedM1BarIso).getTime()
+        : 0;
+      if (Number.isFinite(reqBarMs) && reqBarMs > prevProcMs) {
+        symState.t01LastProcessedM1BarIso = timestampIso;
       }
       markLiveSignalDispatched(canonicalLiveKey, false);
       syncPersistence();
@@ -5941,7 +5865,7 @@ async function startServer() {
     const pushTitle = `${modePrefix}${
       isSell ? `🔴 ${timeframe} ${condShort}` : `🟢 ${timeframe} ${condShort}`
     } · ${symbol}`;
-    const pushBody = `${symbol} ${timeframe}: ${condShort} (WPR ${wprTxt}) | ปิด ${priceTxt}`;
+    const pushBody = `${symbol} ${timeframe}: ${condShort} (WPR42 ${wprTxt}) | ปิด ${priceTxt}`;
 
     const pushTag =
       mode === 'live'
@@ -5989,7 +5913,7 @@ async function startServer() {
         mode === 'live'
           ? {
               dedupeKey: canonicalLiveKey,
-              dedupeWindowMs: (isM15Tf ? 30 : 15) * 60 * 1000,
+              dedupeWindowMs: 15 * 60 * 1000,
             }
           : undefined
       );
