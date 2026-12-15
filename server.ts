@@ -65,6 +65,7 @@ interface StochM1Candle {
   ma20: number | null;
   m30Bias?: M30CisdBias;
   stochK: number | null;
+  wpr42?: number | null;
   stochD: number | null;
   stochSwitchSide: StochSide | null;
   stochSignal: 'BUY' | 'SELL' | null;

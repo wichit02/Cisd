@@ -499,80 +499,54 @@ export function detectStochOnBars(
             timestampIso: bar.timestampIso,
           };
         }
-      } else if (signalMode === 'wpr_m30_pullback' || signalMode === 'wpr_m1_m30_50_cross') {
-        const stepped =
-          signalMode === 'wpr_m1_m30_50_cross'
-            ? stepWprM1M30PullbackBar(pullbackState, {
-                stochK: wprVal,
-                m30Bias: barM30Bias,
-              })
-            : stepWprM30PullbackBar(pullbackState, {
-                stochK: wprVal,
-                m30Bias: barM30Bias,
-              });
-        pullbackState = stepped.nextState;
-        if (stepped.firedSignal === 'BUY') {
-          stochSwitchSide = 'ABOVE_50';
-          stochSignal = 'BUY';
-          currentSide = 'ABOVE_50';
-          lastSwitchInfo = {
-            side: 'ABOVE_50',
-            signal: 'BUY',
+      } else if (wprVal !== null) {
+        if (signalMode === 'wpr_m30_pullback' || signalMode === 'wpr_m1_m30_50_cross') {
+          const stepped =
+            signalMode === 'wpr_m1_m30_50_cross'
+              ? stepWprM1M30PullbackBar(pullbackState, {
+                  stochK: wprVal,
+                  m30Bias: barM30Bias,
+                })
+              : stepWprM30PullbackBar(pullbackState, {
+                  stochK: wprVal,
+                  m30Bias: barM30Bias,
+                });
+          pullbackState = stepped.nextState;
+          if (stepped.firedSignal === 'BUY') {
+            stochSwitchSide = 'ABOVE_50';
+            stochSignal = 'BUY';
+            currentSide = 'ABOVE_50';
+            lastSwitchInfo = {
+              side: 'ABOVE_50',
+              signal: 'BUY',
+              stochK: wprVal,
+              price: bar.close,
+              timeLabel: bar.timeLabel,
+              timestampIso: bar.timestampIso,
+              m30Bias: barM30Bias,
+            };
+          } else if (stepped.firedSignal === 'SELL') {
+            stochSwitchSide = 'BELOW_50';
+            stochSignal = 'SELL';
+            currentSide = 'BELOW_50';
+            lastSwitchInfo = {
+              side: 'BELOW_50',
+              signal: 'SELL',
+              stochK: wprVal,
+              price: bar.close,
+              timeLabel: bar.timeLabel,
+              timestampIso: bar.timestampIso,
+              m30Bias: barM30Bias,
+            };
+          }
+        } else if (signalMode === 'wpr_extreme_ma20') {
+          const stepped = stepWprMa20AlertBar(alertState, {
             stochK: wprVal,
-            price: bar.close,
-            timeLabel: bar.timeLabel,
-            timestampIso: bar.timestampIso,
-            m30Bias: barM30Bias,
-          };
-        } else if (stepped.firedSignal === 'SELL') {
-          stochSwitchSide = 'BELOW_50';
-          stochSignal = 'SELL';
-          currentSide = 'BELOW_50';
-          lastSwitchInfo = {
-            side: 'BELOW_50',
-            signal: 'SELL',
-            stochK: wprVal,
-            price: bar.close,
-            timeLabel: bar.timeLabel,
-            timestampIso: bar.timestampIso,
-            m30Bias: barM30Bias,
-          };
-        }
-      } else if (signalMode === 'wpr_extreme_ma20') {
-        const stepped = stepWprMa20AlertBar(alertState, {
-          stochK: wprVal,
-          close: bar.close,
-          ma20,
-        });
-        alertState = stepped.nextState;
-        if (stepped.firedSignal === 'SELL') {
-          stochSwitchSide = 'BELOW_50';
-          stochSignal = 'SELL';
-          currentSide = 'BELOW_50';
-          lastSwitchInfo = {
-            side: 'BELOW_50',
-            signal: 'SELL',
-            stochK: wprVal,
-            price: bar.close,
-            timeLabel: bar.timeLabel,
-            timestampIso: bar.timestampIso,
-          };
-        } else if (stepped.firedSignal === 'BUY') {
-          stochSwitchSide = 'ABOVE_50';
-          stochSignal = 'BUY';
-          currentSide = 'ABOVE_50';
-          lastSwitchInfo = {
-            side: 'ABOVE_50',
-            signal: 'BUY',
-            stochK: wprVal,
-            price: bar.close,
-            timeLabel: bar.timeLabel,
-            timestampIso: bar.timestampIso,
-          };
-        }
-      } else {
-        if (wprVal < midLevel) {
-          if (currentSide === 'ABOVE_50') {
+            close: bar.close,
+            ma20,
+          });
+          alertState = stepped.nextState;
+          if (stepped.firedSignal === 'SELL') {
             stochSwitchSide = 'BELOW_50';
             stochSignal = 'SELL';
             currentSide = 'BELOW_50';
@@ -584,11 +558,7 @@ export function detectStochOnBars(
               timeLabel: bar.timeLabel,
               timestampIso: bar.timestampIso,
             };
-          } else if (currentSide === null) {
-            currentSide = 'BELOW_50';
-          }
-        } else if (wprVal > midLevel) {
-          if (currentSide === 'BELOW_50') {
+          } else if (stepped.firedSignal === 'BUY') {
             stochSwitchSide = 'ABOVE_50';
             stochSignal = 'BUY';
             currentSide = 'ABOVE_50';
@@ -600,8 +570,40 @@ export function detectStochOnBars(
               timeLabel: bar.timeLabel,
               timestampIso: bar.timestampIso,
             };
-          } else if (currentSide === null) {
-            currentSide = 'ABOVE_50';
+          }
+        } else {
+          if (wprVal < midLevel) {
+            if (currentSide === 'ABOVE_50') {
+              stochSwitchSide = 'BELOW_50';
+              stochSignal = 'SELL';
+              currentSide = 'BELOW_50';
+              lastSwitchInfo = {
+                side: 'BELOW_50',
+                signal: 'SELL',
+                stochK: wprVal,
+                price: bar.close,
+                timeLabel: bar.timeLabel,
+                timestampIso: bar.timestampIso,
+              };
+            } else if (currentSide === null) {
+              currentSide = 'BELOW_50';
+            }
+          } else if (wprVal > midLevel) {
+            if (currentSide === 'BELOW_50') {
+              stochSwitchSide = 'ABOVE_50';
+              stochSignal = 'BUY';
+              currentSide = 'ABOVE_50';
+              lastSwitchInfo = {
+                side: 'ABOVE_50',
+                signal: 'BUY',
+                stochK: wprVal,
+                price: bar.close,
+                timeLabel: bar.timeLabel,
+                timestampIso: bar.timestampIso,
+              };
+            } else if (currentSide === null) {
+              currentSide = 'ABOVE_50';
+            }
           }
         }
       }
