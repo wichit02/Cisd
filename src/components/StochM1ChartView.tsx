@@ -179,8 +179,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const isCombinedMiddle = splitRole === 'combined_middle';
   const isCombinedBottom = splitRole === 'combined_bottom';
   const isStacked = isCombinedTop || isCombinedMiddle || isCombinedBottom;
-  const isM15 = timeframe === 'M15';
-  const isAlertTimeframe = timeframe === 'M5' || timeframe === 'M15';
+  const isAlertTimeframe = timeframe === 'M5';
   const alertsDisabled = Boolean(disableAlerts) || !isAlertTimeframe;
   const bucketSeconds = getTimeframeBucketMinutes(timeframe) * 60;
   const spec = SYMBOL_SPECS[symbol];
@@ -436,7 +435,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     try {
       const data = await fetchSharedMonitorStatus(symbol);
       if (activeTargetKeyRef.current !== targetKey) return;
-      const rawEnabled = isM15 ? data.m15WprEnabled : data.stochM1Enabled;
+      const rawEnabled = data.stochM1Enabled;
       if (typeof rawEnabled === 'boolean') {
         setServerStochEnabled(rawEnabled);
       }
@@ -451,7 +450,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         }
       }
       if (isAlertTimeframe) {
-        const rawLastSide = isM15 ? data.m15LastSide : data.stochM1LastSide;
+        const rawLastSide = data.stochM1LastSide;
         if (rawLastSide === 'ABOVE_50' || rawLastSide === 'BELOW_50') {
           setServerLastSide(rawLastSide);
           if (activeLiveSideRef.current === null) {
@@ -460,7 +459,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         } else if (rawLastSide === null) {
           setServerLastSide(null);
         }
-        const rawLastAlertIso = isM15 ? data.m15LastAlertBarIso : data.stochM1LastAlertBarIso;
+        const rawLastAlertIso = data.stochM1LastAlertBarIso;
         if (typeof rawLastAlertIso === 'string' || rawLastAlertIso === null) {
           setServerLastAlertBarIso(rawLastAlertIso);
         }
@@ -506,7 +505,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     } catch {
       // Ignore transient polling failures
     }
-  }, [isAlertTimeframe, isM15, symbol, timeframe]);
+  }, [isAlertTimeframe, symbol, timeframe]);
 
   useEffect(() => {
     void syncServerMonitorStatus();
@@ -531,8 +530,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       const signal: 'BUY' | 'SELL' = side === 'BELOW_50' ? 'SELL' : 'BUY';
       const condLabel =
         signal === 'BUY'
-          ? `${timeframe} WPR(14) ปิดต่ำกว่า 20 (-80)`
-          : `${timeframe} WPR(14) ปิดสูงกว่า 80 (-20)`;
+          ? `${timeframe} WPR(42) ปิดต่ำกว่า 20 (-80)`
+          : `${timeframe} WPR(42) ปิดสูงกว่า 80 (-20)`;
 
       trigger10sSound(signal);
 
@@ -611,8 +610,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         price: closePrice,
         pushStatus:
           mode === 'live'
-            ? `${timeframe} WPR(14) ${signal === 'BUY' ? '< 20' : '> 80'}`
-            : `จำลอง ${timeframe} WPR(14) ${signal === 'BUY' ? '< 20' : '> 80'}`,
+            ? `${timeframe} WPR(42) ${signal === 'BUY' ? '< 20' : '> 80'}`
+            : `จำลอง ${timeframe} WPR(42) ${signal === 'BUY' ? '< 20' : '> 80'}`,
         note: `${condLabel} (${stochK.toFixed(2)})`,
         syncedToSheet: false,
       });
@@ -715,21 +714,22 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           const isInitialSync = prevClosedIso === undefined;
           const isJustClosed = !isInitialSync && prevClosedIso !== latestClosedBar.timestampIso;
 
-          // Closed-bar M5/M15 WPR(14) > 80 (-20) / < 20 (-80) with same-side lock
+          // Closed-bar M5 WPR(42) > 80 (-20) / < 20 (-80) with same-side lock
           if (
             !alertsDisabled &&
-            (timeframe === 'M5' || timeframe === 'M15') &&
+            timeframe === 'M5' &&
             !isInitialSync &&
             serverMonitoredSymbols.includes(symbol)
           ) {
             const candidates = isJustClosed
               ? [priorClosedBar, latestClosedBar]
               : [latestClosedBar];
-            const barDurationMs = isM15 ? 15 * 60000 : 5 * 60000;
-            const maxAgeMin = isM15 ? 18.0 : 6.0;
+            const barDurationMs = 5 * 60000;
+            const maxAgeMin = 6.0;
 
             for (const closedBar of candidates) {
-              if (!closedBar || closedBar.stochK === null || !closedBar.stochSignal) continue;
+              const closedWpr42 = closedBar?.wpr42 ?? null;
+              if (!closedBar || closedWpr42 === null || !closedBar.stochSignal) continue;
               const barCloseMs = new Date(closedBar.timestampIso).getTime() + barDurationMs;
               const closeAgeMin = (Date.now() - barCloseMs) / 60000;
               if (closeAgeMin < -0.5 || closeAgeMin > maxAgeMin) continue;
@@ -749,7 +749,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               lastClientSyncedAlertIsoRef.current = closedBar.timestampIso;
               setServerLastSide(barSide);
 
-              const key = `${timeframe}-WPR-${symbol}-${closedBar.timestampIso}-${closedBar.stochSignal}`;
+              const key = `${timeframe}-WPR42-${symbol}-${closedBar.timestampIso}-${closedBar.stochSignal}`;
               if (
                 alertedLiveBarsRef.current.has(key) ||
                 globalAlertedLiveBarKeys.has(key)
@@ -767,7 +767,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 markGlobalAlertedLiveBarKey(key);
                 emitStochAlert(
                   barSide,
-                  closedBar.stochK,
+                  closedWpr42,
                   closedBar.close,
                   closedBar.timeLabel,
                   closedBar.timestampIso,
@@ -807,7 +807,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       alertsDisabled,
       directionFilter,
       emitStochAlert,
-      isM15,
       isStacked,
       serverMonitoredSymbols,
       symbol,
@@ -917,13 +916,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       const res = await fetch('/api/monitor/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          isM15 ? { m15WprEnabled: nextEnabled } : { stochM1Enabled: nextEnabled }
-        ),
+        body: JSON.stringify({ stochM1Enabled: nextEnabled }),
       });
       if (res.ok) {
         const data = await res.json();
-        setServerStochEnabled(Boolean(isM15 ? data.m15WprEnabled : data.stochM1Enabled));
+        setServerStochEnabled(Boolean(data.stochM1Enabled));
         if (typeof data.lastCheckedAt === 'string') {
           setServerLastCheckedAt(data.lastCheckedAt);
         }
@@ -961,15 +958,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     setMobileNotifyBusy(true);
     setMobileNotifyHint(null);
     setMobileNotifySuccess(null);
-    const localTitle = `เปิดแจ้งเตือน ${timeframe} WPR(14) (${symbol}) สำเร็จ`;
-    const localBody = `เซิร์ฟเวอร์พร้อมแจ้งเตือน ${symbol} ${timeframe} เมื่อ WPR(14) ปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง`;
+    const localTitle = `เปิดแจ้งเตือน ${timeframe} WPR(42) (${symbol}) สำเร็จ`;
+    const localBody = `เซิร์ฟเวอร์พร้อมแจ้งเตือน ${symbol} ${timeframe} เมื่อ WPR(42) ปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง`;
     const targetUrl = `/?tab=${timeframe.toLowerCase()}&symbol=${encodeURIComponent(symbol)}`;
     try {
       if (!serverStochEnabled) {
         await fetch('/api/monitor/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(isM15 ? { m15WprEnabled: true } : { stochM1Enabled: true }),
+          body: JSON.stringify({ stochM1Enabled: true }),
         }).catch(() => {});
         setServerStochEnabled(true);
       }
@@ -995,7 +992,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       }
 
       setMobileNotifySuccess(
-        `เปิดแจ้งเตือนเข้ามือถือและทดสอบส่งข้อความสำเร็จแล้ว พร้อมรับสัญญาณ ${timeframe} WPR(14) (${symbol})`
+        `เปิดแจ้งเตือนเข้ามือถือและทดสอบส่งข้อความสำเร็จแล้ว พร้อมรับสัญญาณ ${timeframe} WPR(42) (${symbol})`
       );
       void syncServerMonitorStatus();
     } catch (err: any) {
@@ -1073,7 +1070,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const notifyIfSimClosedBarSwitched = useCallback(
     (closedBar: StochM1Bar | undefined) => {
       if (alertsDisabled) return;
-      if (!closedBar || closedBar.stochK === null || !closedBar.stochSignal) return;
+      const alertWprVal =
+        timeframe === 'M5'
+          ? (closedBar?.wpr42 ?? null)
+          : (closedBar?.stochK ?? null);
+      if (!closedBar || alertWprVal === null || !closedBar.stochSignal) return;
 
       const simKey = `${timeframe}-${closedBar.timestampIso}-${closedBar.stochSignal}`;
       if (alertedSimBarsRef.current.has(simKey)) return;
@@ -1091,7 +1092,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (dirMatch) {
         emitStochAlert(
           barSide,
-          closedBar.stochK,
+          alertWprVal,
           closedBar.close,
           closedBar.timeLabel,
           closedBar.timestampIso,
@@ -2028,7 +2029,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-400">
             <span className="font-semibold text-blue-600 dark:text-blue-400">{symbol}</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="font-medium text-slate-700 dark:text-slate-300">{timeframe} · WPR(14)</span>
+            <span className="font-medium text-slate-700 dark:text-slate-300">
+              {isDualWpr ? `${timeframe} · %R(42) & %R(14)` : `${timeframe} · WPR(14)`}
+            </span>
           </div>
         </div>
 
@@ -2166,19 +2169,19 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               )}
 
               <select
-                aria-label={`เงื่อนไขทิศทาง ${timeframe} WPR(14)`}
+                aria-label={`เงื่อนไขทิศทาง ${timeframe} WPR(42)`}
                 value={directionFilter}
                 onChange={(e) =>
                   void handleDirectionChange(e.target.value as StochM1DirectionFilter)
                 }
                 className="h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-[13px] font-medium text-slate-700 dark:text-slate-200 focus:border-blue-600 focus:outline-none"
               >
-                <option value="both">เตือน {timeframe} WPR(14) ทั้ง &gt; 80 &amp; &lt; 20</option>
+                <option value="both">เตือน {timeframe} WPR(42) ทั้ง &gt; 80 &amp; &lt; 20</option>
                 <option value="above50_only">
-                  เฉพาะ BUY (WPR ปิดต่ำกว่า 20 / -80)
+                  เฉพาะ BUY (WPR 42 ปิดต่ำกว่า 20 / -80)
                 </option>
                 <option value="below50_only">
-                  เฉพาะ SELL (WPR ปิดสูงกว่า 80 / -20)
+                  เฉพาะ SELL (WPR 42 ปิดสูงกว่า 80 / -20)
                 </option>
               </select>
 
@@ -2287,10 +2290,10 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   <div>
                     เงื่อนไข ({timeframe}):{' '}
                     {alertToast.side === 'ABOVE_50'
-                      ? 'WPR(14) ปิดต่ำกว่า 20 (-80) → สัญญาณ BUY (สลับฝั่ง)'
-                      : 'WPR(14) ปิดสูงกว่า 80 (-20) → สัญญาณ SELL (สลับฝั่ง)'}
+                      ? 'WPR(42) ปิดต่ำกว่า 20 (-80) → สัญญาณ BUY (สลับฝั่ง)'
+                      : 'WPR(42) ปิดสูงกว่า 80 (-20) → สัญญาณ SELL (สลับฝั่ง)'}
                   </div>
-                  <div>ค่า WPR(14): {alertToast.stochK.toFixed(2)}</div>
+                  <div>ค่า WPR(42): {alertToast.stochK.toFixed(2)}</div>
                   <div>เวลาปิดแท่ง : {alertToast.timeLabel} น.</div>
                 </div>
 
@@ -2363,7 +2366,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-sky-400">
-                {symbol} · {timeframe} · WPR(14) ·{' '}
+                {symbol} · {timeframe} · {isDualWpr ? '%R(42) & %R(14)' : 'WPR(14)'} ·{' '}
                 <span className="text-[#c87ad6]">MA(20)</span>
               </span>
               {!alertsDisabled && (
@@ -2381,7 +2384,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     ? 'ฝั่งล่าสุด < 20 (BUY) · รอปิด > 80 รอบถัดไป'
                     : effectiveDisplaySide === 'BELOW_50'
                     ? 'ฝั่งล่าสุด > 80 (SELL) · รอปิด < 20 รอบถัดไป'
-                    : 'แจ้งเตือน WPR(14) > 80 / < 20 (สลับฝั่ง)'}
+                    : 'แจ้งเตือน WPR(42) > 80 / < 20 (สลับฝั่ง)'}
                 </span>
               )}
             </div>
@@ -2416,7 +2419,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 <span>
                   {isPlaying
                     ? `โหมดจำลอง (${Math.max(1, simTickStep)}/4 รอปิดแท่ง ${timeframe})`
-                    : `โหมดจำลอง ${timeframe} WPR(14)`}
+                    : `โหมดจำลอง ${timeframe} ${isDualWpr ? '%R(42) & %R(14)' : 'WPR(14)'}`}
                 </span>
               </div>
             )}
@@ -2434,7 +2437,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                     </span>
                   ) : (
                     <span className="text-slate-400">
-                      รอ {timeframe} WPR(14) ปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80)
+                      รอ {timeframe} {!alertsDisabled ? 'WPR(42)' : 'WPR(14)'} ปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80)
                     </span>
                   )}
                 </div>
@@ -3357,7 +3360,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           <div className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
             <Smartphone className="h-4 w-4 text-slate-700 dark:text-slate-300" />
             <span>
-              แจ้งเตือน WPR(14) &gt; 80 / &lt; 20 · {symbol} ({timeframe})
+              แจ้งเตือน WPR(42) &gt; 80 / &lt; 20 · {symbol} ({timeframe})
             </span>
           </div>
           <span className="font-mono text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -3371,14 +3374,14 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             latestAlertBanner
           ) : feedMode === 'live' ? (
             effectiveDisplaySide === 'ABOVE_50' ? (
-              `${timeframe} สถานะล่าสุด: ฝั่ง BUY (< 20 / -80) — จะยังไม่เตือนซ้ำฝั่งเดิม จนกว่า WPR(14) จะปิดสูงกว่า 80 (-20) เพื่อสลับแจ้งเตือน SELL`
+              `${timeframe} สถานะล่าสุด: ฝั่ง BUY (< 20 / -80) — จะยังไม่เตือนซ้ำฝั่งเดิม จนกว่า WPR(42) จะปิดสูงกว่า 80 (-20) เพื่อสลับแจ้งเตือน SELL`
             ) : effectiveDisplaySide === 'BELOW_50' ? (
-              `${timeframe} สถานะล่าสุด: ฝั่ง SELL (> 80 / -20) — จะยังไม่เตือนซ้ำฝั่งเดิม จนกว่า WPR(14) จะปิดต่ำกว่า 20 (-80) เพื่อสลับแจ้งเตือน BUY`
+              `${timeframe} สถานะล่าสุด: ฝั่ง SELL (> 80 / -20) — จะยังไม่เตือนซ้ำฝั่งเดิม จนกว่า WPR(42) จะปิดต่ำกว่า 20 (-80) เพื่อสลับแจ้งเตือน BUY`
             ) : (
-              `กำลังเฝ้า ${timeframe} WPR(14) — แจ้งเตือนเมื่อปิดแท่งสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง`
+              `กำลังเฝ้า ${timeframe} WPR(42) — แจ้งเตือนเมื่อปิดแท่งสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง`
             )
           ) : (
-            `โหมดจำลอง ${timeframe} WPR(14) — กดทดสอบ SELL (> 80) หรือ BUY (< 20) เพื่อดูการแจ้งเตือนแบบสลับฝั่ง`
+            `โหมดจำลอง ${timeframe} WPR(42) — กดทดสอบ SELL (> 80) หรือ BUY (< 20) เพื่อดูการแจ้งเตือนแบบสลับฝั่ง`
           )}
         </div>
 
@@ -3391,7 +3394,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               }`}
             />
             <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-              เซิร์ฟเวอร์เฝ้ากราฟ {symbol} {timeframe} WPR(14) อัตโนมัติ
+              เซิร์ฟเวอร์เฝ้ากราฟ {symbol} {timeframe} WPR(42) อัตโนมัติ
             </span>
           </div>
 
@@ -3535,7 +3538,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 type="text"
                 value={ntfyTopic}
                 onChange={(e) => setNtfyTopic(e.target.value)}
-                placeholder="เช่น us100-m5-wpr14"
+                placeholder="เช่น us100-m5-wpr42"
                 className="h-9 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 font-mono text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-blue-600 focus:outline-none"
               />
               <button
@@ -3562,7 +3565,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               <span>
                 {serverSubscribersCount > 0
                   ? `อุปกรณ์รับ Web Push เชื่อมต่ออยู่ ${serverSubscribersCount} เครื่อง`
-                  : `แจ้งเตือนทันทีเมื่อ ${timeframe} WPR(14) ปิด > 80 (-20) หรือ < 20 (-80) แบบสลับฝั่ง`}
+                  : `แจ้งเตือนทันทีเมื่อ ${timeframe} WPR(42) ปิด > 80 (-20) หรือ < 20 (-80) แบบสลับฝั่ง`}
               </span>
               {serverLastCheckedAt && (
                 <span className="font-mono tabular-nums">
