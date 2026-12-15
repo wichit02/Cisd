@@ -32,10 +32,10 @@ interface MultiTimeframeStatusWindowProps {
 const STATUS_TIMEFRAMES: StatusChartTimeframe[] = ['H4', 'H1', 'M30', 'M15', 'M5', 'M1'];
 
 const TF_LABEL_TH: Record<StatusChartTimeframe, string> = {
-  H4: '4 ชั่วโมง · MA(20)',
-  H1: '1 ชั่วโมง · MA(20)',
-  M30: '30 นาที · MA(20)',
-  M15: '15 นาที · MA(20)',
+  H4: '4 ชั่วโมง · WPR(14)',
+  H1: '1 ชั่วโมง · WPR(14)',
+  M30: '30 นาที · WPR(14)',
+  M15: '15 นาที · WPR(14)',
   M5: '5 นาที · MA(20)',
   M1: '1 นาที · MA(20)',
 };
@@ -184,16 +184,16 @@ export const MultiTimeframeStatusWindow: React.FC<
     const total = items.length;
     if (total > 0) {
       if (upCount === total) {
-        overallLabel = 'H4 – M1 ขาขึ้นทั้งหมด (ปิดเหนือ MA 20)';
+        overallLabel = 'H4 – M1 ขาขึ้นทั้งหมด';
         overallTone = 'up';
       } else if (downCount === total) {
-        overallLabel = 'H4 – M1 ขาลงทั้งหมด (ปิดต่ำกว่า MA 20)';
+        overallLabel = 'H4 – M1 ขาลงทั้งหมด';
         overallTone = 'down';
       } else if (upCount > downCount) {
-        overallLabel = `ฝั่งขึ้นนำ (${upCount}/${total} TF · ปิดเหนือ MA 20)`;
+        overallLabel = `ฝั่งขึ้นนำ (${upCount}/${total} TF)`;
         overallTone = 'up';
       } else if (downCount > upCount) {
-        overallLabel = `ฝั่งลงนำ (${downCount}/${total} TF · ปิดต่ำกว่า MA 20)`;
+        overallLabel = `ฝั่งลงนำ (${downCount}/${total} TF)`;
         overallTone = 'down';
       } else {
         overallLabel = `แนวโน้มแยกฝั่ง (ขึ้น ${upCount} · ลง ${downCount})`;
@@ -249,7 +249,7 @@ export const MultiTimeframeStatusWindow: React.FC<
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  แสดงแนวโน้มขาขึ้น/ขาลงจากแท่งเทียนปิดเทียบเส้น MA(20) ตัวเดียว ครบ H4 ถึง M1 (เปิดแจ้งเตือนเฉพาะ M5 WPR 42)
+                  แสดงแนวโน้มขาขึ้น/ขาลงครบ H4 ถึง M1 (แสดงเส้น MA(20) เฉพาะ M5 และ M1 · เปิดแจ้งเตือนเฉพาะ M5 WPR 42)
                 </p>
               </div>
             </div>
@@ -332,7 +332,7 @@ export const MultiTimeframeStatusWindow: React.FC<
             </span>
             <div>
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400 sm:text-sm">
-                ภาพรวมแนวโน้ม (H4 – M1 · ปิดแท่งเทียบ MA 20)
+                ภาพรวมแนวโน้ม (H4 – M1)
               </p>
               <p
                 className={`mt-0.5 text-base font-semibold sm:text-lg ${
@@ -369,6 +369,8 @@ export const MultiTimeframeStatusWindow: React.FC<
             const isDown = item?.status === 'DOWN';
             const isSelected = selectedTimeframe === tf;
             const isAlertTf = tf === 'M5' && isAlertSymbol;
+            const hasMa20 = tf === 'M5' || tf === 'M1';
+            const cardWpr = item?.closedWpr14 ?? item?.wpr14 ?? null;
 
             return (
               <button
@@ -430,11 +432,11 @@ export const MultiTimeframeStatusWindow: React.FC<
                   )}
                 </div>
 
-                {/* Inner Trend Box (MA 20 Close + Action) */}
+                {/* Inner Trend Box */}
                 <div className="my-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-white/85 dark:bg-[#080d1a]/90 px-4 py-3">
                   <div>
                     <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                      ปิดแท่งเทียบ MA(20)
+                      {hasMa20 ? 'ปิดแท่งเทียบ MA(20)' : 'สถานะปิดแท่งล่าสุด'}
                     </p>
                     <p
                       className={`mt-0.5 text-lg sm:text-xl font-bold tracking-tight ${
@@ -465,7 +467,7 @@ export const MultiTimeframeStatusWindow: React.FC<
                   </span>
                 </div>
 
-                {/* Bottom Metrics Row: Closed Candle vs MA(20) */}
+                {/* Bottom Metrics Row: Closed Candle + MA(20) on M5/M1 or WPR(14) on M15+ */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                   <span>
                     ปิดแท่ง:{' '}
@@ -487,12 +489,23 @@ export const MultiTimeframeStatusWindow: React.FC<
                   </span>
 
                   <span>
-                    MA(20):{' '}
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {item?.ma20 !== null && item?.ma20 !== undefined
-                        ? item.ma20.toFixed(spec.digits)
-                        : '—'}
-                    </span>
+                    {hasMa20 ? (
+                      <>
+                        MA(20):{' '}
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {item?.ma20 !== null && item?.ma20 !== undefined
+                            ? item.ma20.toFixed(spec.digits)
+                            : '—'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        WPR(14):{' '}
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {cardWpr !== null ? cardWpr.toFixed(2) : '—'}
+                        </span>
+                      </>
+                    )}
                   </span>
                 </div>
               </button>

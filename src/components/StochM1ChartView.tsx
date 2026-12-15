@@ -1216,8 +1216,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     [seriesState.bars, visibleStartIdx]
   );
 
-  // SVG Layout: Dual WPR sub-panes (%R(42) + %R(14)) on M5 and M1; single WPR(14) sub-pane on other timeframes
+  // SVG Layout: Dual WPR sub-panes (%R(42) + %R(14)) and MA(20) on M5 and M1 only; single WPR(14) without MA(20) on M15+
   const isDualWpr = timeframe === 'M5' || timeframe === 'M1';
+  const showMa20 = timeframe === 'M5' || timeframe === 'M1';
   const SVG_SCALE = 0.78;
   const cssPriceAxisW = 68;
   const priceAxisSvgW = Math.round(cssPriceAxisW / SVG_SCALE);
@@ -1919,7 +1920,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
         bearBodies.push(bodyCmd);
       }
 
-      if (typeof bar.ma20 === 'number' && Number.isFinite(bar.ma20)) {
+      if (showMa20 && typeof bar.ma20 === 'number' && Number.isFinite(bar.ma20)) {
         const yMa = priceTopY + 12 + (chartMetrics.priceTop - bar.ma20) * scaleY;
         ma20Cmds.push(`${prevHasMa ? 'L' : 'M'}${xStr},${yMa.toFixed(1)}`);
         prevHasMa = true;
@@ -1932,9 +1933,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       bearWicksD: bearWicks.join(''),
       bullBodiesD: bullBodies.join(''),
       bearBodiesD: bearBodies.join(''),
-      ma20PathD: ma20Cmds.join(''),
+      ma20PathD: showMa20 ? ma20Cmds.join('') : '',
     };
-  }, [visibleBars, plotLeft, slotW, candleW, priceTopY, priceH, chartMetrics]);
+  }, [visibleBars, plotLeft, slotW, candleW, priceTopY, priceH, chartMetrics, showMa20]);
 
   const xTicks = useMemo(() => {
     const tickStep = xZoom < 0.65 ? 32 : xZoom > 1.5 ? 12 : 20;
@@ -1972,8 +1973,9 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       ? serverLastSide ?? seriesState.currentSide
       : seriesState.currentSide;
 
-  // Trend pill (ขาขึ้น / ขาลง) follows latest closed candle closing above/below MA(20)
+  // Trend pill (ขาขึ้น / ขาลง) follows latest closed candle closing above/below MA(20) on M5 & M1 only
   const ma20TrendDirection = useMemo<'UP' | 'DOWN' | null>(() => {
+    if (!showMa20) return null;
     const bars = seriesState.bars;
     if (bars.length === 0) return null;
     const closedIdx = bars.length >= 2 ? bars.length - 2 : 0;
@@ -1984,7 +1986,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (b.close < b.ma20) return 'DOWN';
     }
     return null;
-  }, [seriesState.bars]);
+  }, [seriesState.bars, showMa20]);
 
   const effectiveM30Trend: M30CisdBias =
     feedMode === 'live' ? liveM30Trend : simM30Trend;
@@ -2366,8 +2368,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-sky-400">
-                {symbol} · {timeframe} · {isDualWpr ? '%R(42) & %R(14)' : 'WPR(14)'} ·{' '}
-                <span className="text-[#c87ad6]">MA(20)</span>
+                {symbol} · {timeframe} · {isDualWpr ? '%R(42) & %R(14)' : 'WPR(14)'}
+                {showMa20 && (
+                  <>
+                    {' · '}
+                    <span className="text-[#c87ad6]">MA(20)</span>
+                  </>
+                )}
               </span>
               {!alertsDisabled && (
                 <span
@@ -2503,12 +2510,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
             )}
           </div>
 
-          {/* Top-Right Timeframe + MA(20) Trend Badge */}
+          {/* Top-Right Timeframe + MA(20) Trend Badge (M5 & M1 only) */}
           <div className="flex shrink-0 items-center gap-2 pt-0.5">
             <span className="font-sans text-[20px] sm:text-[22px] font-bold leading-none tracking-tight text-amber-300">
               {timeframe}
             </span>
-            {ma20TrendDirection === 'UP' ? (
+            {showMa20 && (ma20TrendDirection === 'UP' ? (
               <span
                 title="แท่งเทียนล่าสุดปิดสูงกว่า MA(20)"
                 className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/45 bg-emerald-500/18 px-3 py-1.5 text-[13px] sm:text-sm font-bold leading-none text-emerald-300 shadow-[0_0_16px_-6px_rgba(52,211,153,0.45)]"
@@ -2528,7 +2535,7 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
               <span className="inline-flex items-center rounded-xl border border-slate-700/80 bg-slate-800/80 px-3 py-1.5 text-xs font-bold leading-none text-slate-300">
                 รอแนว
               </span>
-            )}
+            ))}
           </div>
         </div>
 
@@ -2808,8 +2815,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       shapeRendering="optimizeSpeed"
                     />
                   )}
-                  {/* Moving Average (Period 20, Shift 0, Simple, Apply to Close) */}
-                  {candlePaths.ma20PathD && (
+                  {/* Moving Average (Period 20, Shift 0, Simple, Apply to Close) — M5 & M1 only */}
+                  {showMa20 && candlePaths.ma20PathD && (
                     <path
                       d={candlePaths.ma20PathD}
                       fill="none"
