@@ -1719,14 +1719,48 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
   const wpr42ClosedAndForming = useMemo<{
     closedPoints: string;
     formingSegment: { x1: number; y1: number; x2: number; y2: number } | null;
+    above20GlowD: string;
+    below80GlowD: string;
+    extremeBezelD: string;
+    above20RingD: string;
+    below80RingD: string;
+    extremeCoreD: string;
   }>(() => {
     if (!isDualWpr || wpr42VisibleValues.length === 0) {
-      return { closedPoints: '', formingSegment: null };
+      return {
+        closedPoints: '',
+        formingSegment: null,
+        above20GlowD: '',
+        below80GlowD: '',
+        extremeBezelD: '',
+        above20RingD: '',
+        below80RingD: '',
+        extremeCoreD: '',
+      };
     }
     const closedPts: string[] = [];
+    const above20GlowCmds: string[] = [];
+    const below80GlowCmds: string[] = [];
+    const bezelCmds: string[] = [];
+    const above20Cmds: string[] = [];
+    const below80Cmds: string[] = [];
+    const coreCmds: string[] = [];
     let lastClosedCoord: { x: number; y: number } | null = null;
     let formingSegment: { x1: number; y1: number; x2: number; y2: number } | null = null;
     const lastIdx = visibleBars.length - 1;
+
+    const rBezel = Math.max(4.4, Math.min(5.6, slotW * 0.78));
+    const rGlow = rBezel + 1.8;
+    const rRing = rBezel - 0.85;
+    const rCore = Math.max(1.5, rRing * 0.45);
+    const circlePath = (cx: number, cy: number, r: number) => {
+      const rS = r.toFixed(2);
+      const dS = (r * 2).toFixed(2);
+      return `M${(cx - r).toFixed(2)},${cy.toFixed(2)}a${rS},${rS} 0 1,0 ${dS},0a${rS},${rS} 0 1,0 -${dS},0`;
+    };
+
+    let lastCircleSide: 'ABOVE_20' | 'BELOW_80' | null = null;
+
     for (let idx = 0; idx < visibleBars.length; idx++) {
       const val = wpr42VisibleValues[idx];
       if (val === null || val === undefined) continue;
@@ -1735,6 +1769,20 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       if (idx < lastIdx) {
         closedPts.push(`${xCenter.toFixed(1)},${y.toFixed(1)}`);
         lastClosedCoord = { x: xCenter, y };
+
+        if (val > -20 && lastCircleSide !== 'ABOVE_20') {
+          lastCircleSide = 'ABOVE_20';
+          above20GlowCmds.push(circlePath(xCenter, y, rGlow));
+          bezelCmds.push(circlePath(xCenter, y, rBezel));
+          above20Cmds.push(circlePath(xCenter, y, rRing));
+          coreCmds.push(circlePath(xCenter, y, rCore));
+        } else if (val < -80 && lastCircleSide !== 'BELOW_80') {
+          lastCircleSide = 'BELOW_80';
+          below80GlowCmds.push(circlePath(xCenter, y, rGlow));
+          bezelCmds.push(circlePath(xCenter, y, rBezel));
+          below80Cmds.push(circlePath(xCenter, y, rRing));
+          coreCmds.push(circlePath(xCenter, y, rCore));
+        }
       } else if (lastClosedCoord) {
         formingSegment = {
           x1: lastClosedCoord.x,
@@ -1749,6 +1797,12 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return {
       closedPoints: closedPts.join(' '),
       formingSegment,
+      above20GlowD: above20GlowCmds.join(''),
+      below80GlowD: below80GlowCmds.join(''),
+      extremeBezelD: bezelCmds.join(''),
+      above20RingD: above20Cmds.join(''),
+      below80RingD: below80Cmds.join(''),
+      extremeCoreD: coreCmds.join(''),
     };
   }, [isDualWpr, wpr42VisibleValues, visibleBars.length, plotLeft, slotW, wpr42TopY, wpr42H]);
 
@@ -2841,6 +2895,51 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                         stroke="#f0abfc"
                         strokeWidth="2.3"
                         strokeLinecap="round"
+                      />
+                    )}
+                    {/* %R(42) Closed Extreme Markers: Rose (>80) & Electric Cyan (<20) */}
+                    {wpr42ClosedAndForming.above20GlowD && (
+                      <path
+                        d={wpr42ClosedAndForming.above20GlowD}
+                        fill="#f43f5e"
+                        opacity={0.34}
+                        shapeRendering="geometricPrecision"
+                      />
+                    )}
+                    {wpr42ClosedAndForming.below80GlowD && (
+                      <path
+                        d={wpr42ClosedAndForming.below80GlowD}
+                        fill="#22d3ee"
+                        opacity={0.34}
+                        shapeRendering="geometricPrecision"
+                      />
+                    )}
+                    {wpr42ClosedAndForming.extremeBezelD && (
+                      <path
+                        d={wpr42ClosedAndForming.extremeBezelD}
+                        fill="#0a101d"
+                        shapeRendering="geometricPrecision"
+                      />
+                    )}
+                    {wpr42ClosedAndForming.above20RingD && (
+                      <path
+                        d={wpr42ClosedAndForming.above20RingD}
+                        fill="#f43f5e"
+                        shapeRendering="geometricPrecision"
+                      />
+                    )}
+                    {wpr42ClosedAndForming.below80RingD && (
+                      <path
+                        d={wpr42ClosedAndForming.below80RingD}
+                        fill="#22d3ee"
+                        shapeRendering="geometricPrecision"
+                      />
+                    )}
+                    {wpr42ClosedAndForming.extremeCoreD && (
+                      <path
+                        d={wpr42ClosedAndForming.extremeCoreD}
+                        fill="#ffffff"
+                        shapeRendering="geometricPrecision"
                       />
                     )}
                   </>
