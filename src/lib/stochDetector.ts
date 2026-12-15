@@ -48,6 +48,7 @@ export interface StochRawOhlcBar {
 
 export interface StochM1Bar extends StochRawOhlcBar {
   stochK: number | null;
+  wpr42?: number | null;
   stochD: number | null;
   ma20: number | null;
   m30Bias?: M30CisdBias;
@@ -361,6 +362,10 @@ export interface DetectStochOptions {
   /** Initial persisted side before scanning bars */
   initialSide?: StochSide | null;
   signalMode?: StochSignalMode;
+  /** Period used for signal detection when different from chart WPR(14) (e.g. 42 for M5 alerts) */
+  signalPeriod?: number;
+  /** Also compute and attach wpr42 on each bar */
+  includeWpr42?: boolean;
   m30BiasByBar?: M30CisdBias[];
   fixedM30Bias?: M30CisdBias;
   period?: number;
@@ -396,6 +401,8 @@ export function detectStochOnBars(
   }
 
   const period = options?.period ?? options?.kPeriod ?? WPR_DEFAULT_PERIOD;
+  const signalPeriod = options?.signalPeriod ?? period;
+  const needWpr42 = Boolean(options?.includeWpr42) || signalPeriod === 42;
   const midLevel = options?.midLevel ?? WPR_MID_LEVEL;
   const maPeriod = options?.maPeriod ?? 20;
   const excludeLastBar = Boolean(options?.excludeLastBar);
@@ -428,6 +435,22 @@ export function detectStochOnBars(
     wprValues[i] = Math.max(-100, Math.min(0, Math.round(rawWpr * 100) / 100));
   }
 
+  const wpr42Values: Array<number | null> = needWpr42 ? new Array(n).fill(null) : [];
+  if (needWpr42) {
+    const p42 = 42;
+    for (let i = p42 - 1; i < n; i++) {
+      let highestHigh = -Infinity;
+      let lowestLow = Infinity;
+      for (let j = i - (p42 - 1); j <= i; j++) {
+        if (rawBars[j].high > highestHigh) highestHigh = rawBars[j].high;
+        if (rawBars[j].low < lowestLow) lowestLow = rawBars[j].low;
+      }
+      const denom = highestHigh - lowestLow;
+      const rawWpr = denom > 0 ? -100 * ((highestHigh - rawBars[i].close) / denom) : -50;
+      wpr42Values[i] = Math.max(-100, Math.min(0, Math.round(rawWpr * 100) / 100));
+    }
+  }
+
   let currentSide: StochSide | null = options?.initialSide ?? null;
   let lastSwitchInfo: LastStochSwitchInfo | null = null;
   let alertState = createInitialWprMa20AlertState();
@@ -437,6 +460,8 @@ export function detectStochOnBars(
   for (let i = 0; i < n; i++) {
     const bar = rawBars[i];
     const wprVal = wprValues[i];
+    const wpr42Val = needWpr42 ? wpr42Values[i] : null;
+    const sigWprVal = signalPeriod === 42 ? wpr42Val : wprVal;
     const ma20 = maValues[i];
     const barM30Bias: M30CisdBias =
       options?.m30BiasByBar !== undefined
@@ -447,9 +472,9 @@ export function detectStochOnBars(
     let stochSwitchSide: StochSide | null = null;
     let stochSignal: StochSignalType | null = null;
 
-    if (!isOpenFormingBar && wprVal !== null) {
+    if (!isOpenFormingBar && sigWprVal !== null) {
       if (signalMode === 'wpr_80_20_flip') {
-        const stepped = stepWpr8020FlipBar(currentSide, wprVal);
+        const stepped = stepWpr8020FlipBar(currentSide, sigWprVal);
         currentSide = stepped.nextSide;
         if (stepped.firedSignal === 'BUY') {
           stochSwitchSide = 'ABOVE_50';
@@ -457,7 +482,7 @@ export function detectStochOnBars(
           lastSwitchInfo = {
             side: 'ABOVE_50',
             signal: 'BUY',
-            stochK: wprVal,
+            stochK: sigWprVal,
             price: bar.close,
             timeLabel: bar.timeLabel,
             timestampIso: bar.timestampIso,
@@ -468,7 +493,7 @@ export function detectStochOnBars(
           lastSwitchInfo = {
             side: 'BELOW_50',
             signal: 'SELL',
-            stochK: wprVal,
+            stochK: sigWprVal,
             price: bar.close,
             timeLabel: bar.timeLabel,
             timestampIso: bar.timestampIso,
@@ -586,6 +611,7 @@ export function detectStochOnBars(
       ...bar,
       index: i,
       stochK: wprVal,
+      ...(needWpr42 ? { wpr42: wpr42Val } : {}),
       stochD: null,
       ma20,
       m30Bias: barM30Bias,
@@ -596,6 +622,10 @@ export function detectStochOnBars(
 
   const latestBar = bars[bars.length - 1];
   const latestClosedBar = bars.length >= 2 ? bars[bars.length - 2] : latestBar;
+  const closedSignalWpr =
+    signalPeriod === 42
+      ? latestClosedBar?.wpr42 ?? null
+      : latestClosedBar?.stochK ?? null;
 
   if (
     (signalMode === 'wpr_80_20_flip' ||
@@ -603,12 +633,12 @@ export function detectStochOnBars(
       signalMode === 'wpr_m1_m30_50_cross' ||
       signalMode === 'wpr_extreme_ma20') &&
     currentSide === null &&
-    latestClosedBar?.stochK !== null
+    closedSignalWpr !== null
   ) {
     currentSide =
-      latestClosedBar.stochK < midLevel
+      closedSignalWpr < midLevel
         ? 'BELOW_50'
-        : latestClosedBar.stochK > midLevel
+        : closedSignalWpr > midLevel
         ? 'ABOVE_50'
         : null;
   }
@@ -665,6 +695,21 @@ export function updateFormingBarWprOnly(
     nextWpr = Math.max(-100, Math.min(0, Math.round(rawWpr * 100) / 100));
   }
 
+  let nextWpr42 = lastBar.wpr42;
+  if (lastBar.wpr42 !== undefined && n >= 42) {
+    let hh42 = nextHigh;
+    let ll42 = nextLow;
+    const start42 = n - 42;
+    for (let j = start42; j < lastIdx; j++) {
+      const b = prev.bars[j];
+      if (b.high > hh42) hh42 = b.high;
+      if (b.low < ll42) ll42 = b.low;
+    }
+    const denom42 = hh42 - ll42;
+    const rawWpr42 = denom42 > 0 ? -100 * ((hh42 - price) / denom42) : -50;
+    nextWpr42 = Math.max(-100, Math.min(0, Math.round(rawWpr42 * 100) / 100));
+  }
+
   let nextMa20: number | null = lastBar.ma20;
   if (n >= maPeriod) {
     let sum = price;
@@ -681,6 +726,7 @@ export function updateFormingBarWprOnly(
     high: nextHigh,
     low: nextLow,
     stochK: nextWpr,
+    ...(lastBar.wpr42 !== undefined ? { wpr42: nextWpr42 } : {}),
     ma20: nextMa20,
   };
 

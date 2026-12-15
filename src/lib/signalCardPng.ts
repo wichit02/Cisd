@@ -356,15 +356,16 @@ export function renderSignalCardPng(params: SignalCardParams): Buffer {
     valueText = `ราคาปิด: ${priceText}  |  CISD: ${cisdText}`;
   } else {
     const condShort = isSell ? 'ปิดสูง 80' : 'ปิดต่ำ 20';
+    const wprPeriod = tfLabel === 'M5' ? 42 : 14;
     headerText = `${prefix}${tfLabel} ${condShort}  ·  ${sym}`;
     conditionText = isSell
-      ? `เงื่อนไข (${tfLabel}): WPR(14) ปิดสูงกว่า 80 (-20)`
-      : `เงื่อนไข (${tfLabel}): WPR(14) ปิดต่ำกว่า 20 (-80)`;
+      ? `เงื่อนไข (${tfLabel}): WPR(${wprPeriod}) ปิดสูงกว่า 80 (-20)`
+      : `เงื่อนไข (${tfLabel}): WPR(${wprPeriod}) ปิดต่ำกว่า 20 (-80)`;
     const wprText =
       typeof params.stochK === 'number' && Number.isFinite(params.stochK)
         ? params.stochK.toFixed(2)
         : '-';
-    valueText = `ค่า WPR(14): ${wprText}`;
+    valueText = `ค่า WPR(${wprPeriod}): ${wprText}`;
   }
 
   const timeLineText = `เวลาปิดแท่ง : ${timeText} น.`;

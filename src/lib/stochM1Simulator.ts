@@ -12,8 +12,12 @@ import {
 } from './stochDetector';
 
 function signalModeForTf(timeframe: StochTimeframe): StochSignalMode {
-  if (timeframe === 'M5' || timeframe === 'M15') return 'wpr_80_20_flip';
+  if (timeframe === 'M5') return 'wpr_80_20_flip';
   return 'wpr_50_cross';
+}
+
+function signalPeriodForTf(timeframe: StochTimeframe): number {
+  return timeframe === 'M5' ? 42 : 14;
 }
 
 function roundToDigits(value: number, digits: number): number {
@@ -137,6 +141,8 @@ export function generateInitialStochM1Series(
   return detectStochOnBars(rawBars, {
     excludeLastBar: true,
     signalMode: signalModeForTf(timeframe),
+    signalPeriod: signalPeriodForTf(timeframe),
+    includeWpr42: timeframe === 'M5' || timeframe === 'M1',
     m30BiasByBar,
     fixedM30Bias: m30Bias,
   });
@@ -187,6 +193,8 @@ export function tickFormingStochM1Bar(
   return detectStochOnBars(rawBars, {
     excludeLastBar: true,
     signalMode: signalModeForTf(timeframe),
+    signalPeriod: signalPeriodForTf(timeframe),
+    includeWpr42: timeframe === 'M5' || timeframe === 'M1',
     m30BiasByBar: biasArray,
     fixedM30Bias: m30Bias,
   });
@@ -254,6 +262,8 @@ export function finalizeStochM1BarAndOpenNext(
   return detectStochOnBars(trimmed, {
     excludeLastBar: true,
     signalMode: signalModeForTf(timeframe),
+    signalPeriod: signalPeriodForTf(timeframe),
+    includeWpr42: timeframe === 'M5' || timeframe === 'M1',
     m30BiasByBar: trimmedBias,
     fixedM30Bias: m30Bias,
   });
@@ -305,6 +315,8 @@ export function appendNextStochM1Bar(
   };
 
   const sigMode = signalModeForTf(timeframe);
+  const sigPeriod = signalPeriodForTf(timeframe);
+  const needWpr42 = timeframe === 'M5' || timeframe === 'M1';
 
   if (forceTarget) {
     if (sigMode === 'wpr_80_20_flip') {
@@ -312,17 +324,21 @@ export function appendNextStochM1Bar(
       let check = detectStochOnBars(rawBars, {
         excludeLastBar: false,
         signalMode: sigMode,
+        signalPeriod: sigPeriod,
+        includeWpr42: needWpr42,
       });
 
       // If currently on the same side, push to opposite extreme first so the new side flip is allowed
       if (check.currentSide === forceTarget) {
         const oppDir = forceTarget === 'ABOVE_50' ? 1 : -1;
-        for (let step = 0; step < 26; step++) {
+        for (let step = 0; step < 50; step++) {
           const lastClose = rawBars[rawBars.length - 1].close;
           pushClosedBar(lastClose, lastClose + oppDir * barStep * 2.4);
           check = detectStochOnBars(rawBars, {
             excludeLastBar: false,
             signalMode: sigMode,
+            signalPeriod: sigPeriod,
+            includeWpr42: needWpr42,
           });
           if (check.currentSide !== forceTarget) {
             break;
@@ -332,12 +348,14 @@ export function appendNextStochM1Bar(
 
       // Now drive into target extreme (< -80 for BUY / > -20 for SELL)
       const targetDir = wantSignal === 'BUY' ? -1 : 1;
-      for (let step = 0; step < 26; step++) {
+      for (let step = 0; step < 50; step++) {
         const lastClose = rawBars[rawBars.length - 1].close;
         pushClosedBar(lastClose, lastClose + targetDir * barStep * 2.4);
         check = detectStochOnBars(rawBars, {
           excludeLastBar: false,
           signalMode: sigMode,
+          signalPeriod: sigPeriod,
+          includeWpr42: needWpr42,
         });
         const lastBar = check.bars[check.bars.length - 1];
         if (lastBar?.stochSignal === wantSignal) {
@@ -502,6 +520,8 @@ export function appendNextStochM1Bar(
   return detectStochOnBars(trimmed, {
     excludeLastBar: true,
     signalMode: sigMode,
+    signalPeriod: sigPeriod,
+    includeWpr42: needWpr42,
     m30BiasByBar: trimmedBias,
     fixedM30Bias: activeSimBias,
   });
