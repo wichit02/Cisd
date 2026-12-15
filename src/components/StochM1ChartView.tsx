@@ -1695,11 +1695,18 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return stochTopY + 12 + ((0 - clamped) / 100) * (stochH - 20);
   };
 
-  const wpr42VisibleValues = useMemo<Array<number | null>>(() => {
-    if (!isDualWpr) return [];
+  const { wpr42VisibleValues, wpr42VisibleArrows } = useMemo<{
+    wpr42VisibleValues: Array<number | null>;
+    wpr42VisibleArrows: Array<'BUY' | 'SELL' | null>;
+  }>(() => {
+    if (!isDualWpr) {
+      return { wpr42VisibleValues: [], wpr42VisibleArrows: [] };
+    }
     const bars = seriesState.bars;
     const n = bars.length;
-    if (n === 0) return [];
+    if (n === 0) {
+      return { wpr42VisibleValues: [], wpr42VisibleArrows: [] };
+    }
     const period = 42;
     const fullVals: Array<number | null> = new Array(n).fill(null);
     for (let i = period - 1; i < n; i++) {
@@ -1713,8 +1720,92 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       const rawWpr = denom > 0 ? -100 * ((highestHigh - bars[i].close) / denom) : -50;
       fullVals[i] = Math.max(-100, Math.min(0, Math.round(rawWpr * 100) / 100));
     }
-    return fullVals.slice(visibleStartIdx);
+
+    const fullArrows: Array<'BUY' | 'SELL' | null> = new Array(n).fill(null);
+    let lastCircleSide42: 'ABOVE_20' | 'BELOW_80' | null = null;
+    let sellArmed = false;
+    let buyArmed = false;
+
+    for (let i = 0; i < n - 1; i++) {
+      const val42 = fullVals[i];
+      const val14 = bars[i].stochK;
+      if (val42 !== null) {
+        if (val42 > -20 && lastCircleSide42 !== 'ABOVE_20') {
+          lastCircleSide42 = 'ABOVE_20';
+          sellArmed = true;
+          buyArmed = false;
+        } else if (val42 < -80 && lastCircleSide42 !== 'BELOW_80') {
+          lastCircleSide42 = 'BELOW_80';
+          buyArmed = true;
+          sellArmed = false;
+        }
+      }
+      if (val14 !== null) {
+        if (sellArmed && val14 < -50) {
+          fullArrows[i] = 'SELL';
+          sellArmed = false;
+        } else if (buyArmed && val14 > -50) {
+          fullArrows[i] = 'BUY';
+          buyArmed = false;
+        }
+      }
+    }
+
+    return {
+      wpr42VisibleValues: fullVals.slice(visibleStartIdx),
+      wpr42VisibleArrows: fullArrows.slice(visibleStartIdx),
+    };
   }, [isDualWpr, seriesState.bars, visibleStartIdx]);
+
+  const dualWprArrowPaths = useMemo<{ buyD: string; sellD: string }>(() => {
+    if (!isDualWpr || wpr42VisibleArrows.length === 0) {
+      return { buyD: '', sellD: '' };
+    }
+    const buyCmds: string[] = [];
+    const sellCmds: string[] = [];
+    const lastIdx = visibleBars.length - 1;
+    const hw = Math.max(4.4, Math.min(5.6, slotW * 0.78));
+    const sw = Math.max(1.5, hw * 0.34);
+    const hh = 6.2;
+    const totalLen = 12.5;
+
+    for (let idx = 0; idx < lastIdx; idx++) {
+      const arrow = wpr42VisibleArrows[idx];
+      if (!arrow) continue;
+      const b = visibleBars[idx];
+      if (!b || b.stochK === null) continue;
+      const cx = plotLeft + 6 + idx * slotW + slotW / 2;
+      const y14 = wprToY(b.stochK);
+
+      if (arrow === 'SELL') {
+        const tipY = Math.max(stochTopY + 15, Math.min(stochTopY + stochH - 6, y14 - 4));
+        sellCmds.push(
+          `M${cx.toFixed(1)},${tipY.toFixed(1)}` +
+            `L${(cx - hw).toFixed(1)},${(tipY - hh).toFixed(1)}` +
+            `L${(cx - sw).toFixed(1)},${(tipY - hh).toFixed(1)}` +
+            `L${(cx - sw).toFixed(1)},${(tipY - totalLen).toFixed(1)}` +
+            `L${(cx + sw).toFixed(1)},${(tipY - totalLen).toFixed(1)}` +
+            `L${(cx + sw).toFixed(1)},${(tipY - hh).toFixed(1)}` +
+            `L${(cx + hw).toFixed(1)},${(tipY - hh).toFixed(1)}Z`
+        );
+      } else {
+        const tipY = Math.min(stochTopY + stochH - 15, Math.max(stochTopY + 6, y14 + 4));
+        buyCmds.push(
+          `M${cx.toFixed(1)},${tipY.toFixed(1)}` +
+            `L${(cx + hw).toFixed(1)},${(tipY + hh).toFixed(1)}` +
+            `L${(cx + sw).toFixed(1)},${(tipY + hh).toFixed(1)}` +
+            `L${(cx + sw).toFixed(1)},${(tipY + totalLen).toFixed(1)}` +
+            `L${(cx - sw).toFixed(1)},${(tipY + totalLen).toFixed(1)}` +
+            `L${(cx - sw).toFixed(1)},${(tipY + hh).toFixed(1)}` +
+            `L${(cx - hw).toFixed(1)},${(tipY + hh).toFixed(1)}Z`
+        );
+      }
+    }
+    return {
+      buyD: buyCmds.join(''),
+      sellD: sellCmds.join(''),
+    };
+  }, [isDualWpr, wpr42VisibleArrows, visibleBars, plotLeft, slotW, stochTopY, stochH]);
 
   const wpr42ClosedAndForming = useMemo<{
     closedPoints: string;
@@ -3066,6 +3157,28 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   <path
                     d={wprClosedAndForming.extremeCoreD}
                     fill="#ffffff"
+                    shapeRendering="geometricPrecision"
+                  />
+                )}
+
+                {/* Dual-WPR Arrows (%R(42) >80/<20 + %R(14) cross 50) in M5 & M1 */}
+                {isDualWpr && dualWprArrowPaths.sellD && (
+                  <path
+                    d={dualWprArrowPaths.sellD}
+                    fill="#f43f5e"
+                    stroke="#0a101d"
+                    strokeWidth="1.2"
+                    strokeLinejoin="round"
+                    shapeRendering="geometricPrecision"
+                  />
+                )}
+                {isDualWpr && dualWprArrowPaths.buyD && (
+                  <path
+                    d={dualWprArrowPaths.buyD}
+                    fill="#22c55e"
+                    stroke="#0a101d"
+                    strokeWidth="1.2"
+                    strokeLinejoin="round"
                     shapeRendering="geometricPrecision"
                   />
                 )}
