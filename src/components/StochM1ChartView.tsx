@@ -2632,28 +2632,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 </span>
               </div>
             )}
-            {isDualWpr && visibleBars.length > 0 && (
-              <>
-                <div
-                  style={{ top: Math.round(wpr42TopY * SVG_SCALE) + 2 }}
-                  className="pointer-events-none absolute left-2 z-10 rounded bg-[#0a101d]/75 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold leading-none text-fuchsia-300 tabular-nums"
-                >
-                  %R(42) {activeWpr42Val !== null ? activeWpr42Val.toFixed(2) : '—'}
-                </div>
-                <div
-                  style={{ top: Math.round(stochTopY * SVG_SCALE) + 2 }}
-                  className={`pointer-events-none absolute left-2 z-10 rounded bg-[#0a101d]/75 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold leading-none tabular-nums ${
-                    activeStochVal !== null && activeStochVal < -50
-                      ? 'text-orange-300'
-                      : activeStochVal !== null && activeStochVal > -50
-                      ? 'text-emerald-300'
-                      : 'text-slate-300'
-                  }`}
-                >
-                  %R(14) {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
-                </div>
-              </>
-            )}
             {isPannedLeft && (
               <button
                 type="button"
