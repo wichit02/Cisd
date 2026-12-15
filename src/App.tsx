@@ -76,17 +76,17 @@ const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
 ];
 
 const SECTION_DESCRIPTIONS: Record<ActiveSection, string> = {
-  t01: 'หน้าจอรวม 3 กราฟ: ด้านบน M15 · กลาง M5 · ล่าง M1 (กราฟ WPR(14) + MA(20) แจ้งเตือนเฉพาะ M5 และ M15 เมื่อ WPR ปิด > 80 / < 20 แบบสลับฝั่ง)',
-  h4: 'กราฟ Timeframe H4 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
-  h1: 'กราฟ Timeframe H1 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
-  m30: 'กราฟ Timeframe M30 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
-  m15: 'กราฟ Timeframe M15 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง',
-  m5: 'กราฟ Timeframe M5 พร้อม Williams\' Percent Range (14) + MA(20) แจ้งเตือนเมื่อปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง',
-  m1: 'กราฟ Timeframe M1 พร้อม WPR(14) และ MA(20) รูปแบบเดียวกับ M5 (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  t01: 'หน้าจอรวม 3 กราฟ: ด้านบน M15 · กลาง M5 (%R(42) & %R(14)) · ล่าง M1 (%R(42) & %R(14)) แจ้งเตือนเฉพาะ M5 เมื่อ %R(42) ปิด > 80 / < 20 แบบสลับฝั่ง',
+  h4: 'กราฟ Timeframe H4 พร้อม WPR(14) และ MA(20) (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  h1: 'กราฟ Timeframe H1 พร้อม WPR(14) และ MA(20) (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  m30: 'กราฟ Timeframe M30 พร้อม WPR(14) และ MA(20) (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  m15: 'กราฟ Timeframe M15 พร้อม WPR(14) และ MA(20) (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
+  m5: 'กราฟ Timeframe M5 พร้อม %R(42) + %R(14) + MA(20) แจ้งเตือนเมื่อ %R(42) ปิดสูงกว่า 80 (-20) หรือต่ำกว่า 20 (-80) แบบสลับฝั่ง',
+  m1: 'กราฟ Timeframe M1 พร้อม %R(42) + %R(14) + MA(20) (ดูกราฟอย่างเดียว ไม่ส่งแจ้งเตือน)',
   mtf: 'สรุปสถานะขาขึ้น / ขาลง H4 – M1 จากการปิดแท่งเทียนเทียบเส้น MA(20) ตัวเดียว',
   mql5: 'ปรับแต่งเงื่อนไขและดาวน์โหลดโค้ด MQL5 พร้อมใช้งานใน MetaTrader 5',
   android: 'คู่มือตั้งค่า MetaTrader 5 บน Android และดาวน์โหลดไฟล์เสียงแจ้งเตือนความยาว 10 วินาที',
-  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ WPR(14) > 80 / < 20 บน M5 และ M15 อัตโนมัติ',
+  telegram: 'เชื่อมต่อบอท Telegram เพื่อรับสัญญาณ M5 WPR(42) > 80 / < 20 อัตโนมัติ (ปิดแจ้งเตือน M15 แล้ว)',
   sheets: 'เชื่อมต่อบัญชี Google เพื่อบันทึกประวัติสัญญาณลง Google Sheets',
   deploy: 'ซิงค์โค้ดขึ้น GitHub และดาวน์โหลดแพ็กเกจสำหรับนำไปรันเฝ้ากราฟ 24 ชั่วโมงบน Server',
 };
@@ -300,7 +300,7 @@ export default function App() {
       aoCurr: currPrice,
       price: currPrice,
       pushStatus: 'Android Push Sent',
-      note: isBuy ? 'WPR(14) ปิดต่ำกว่า 20 (-80)' : 'WPR(14) ปิดสูงกว่า 80 (-20)',
+      note: isBuy ? 'WPR(42) ปิดต่ำกว่า 20 (-80)' : 'WPR(42) ปิดสูงกว่า 80 (-20)',
       syncedToSheet: false,
     });
   };
@@ -487,7 +487,11 @@ export default function App() {
                       activeSection === 'm15' ||
                       activeSection === 'm5' ||
                       activeSection === 'm1'
-                    ? `NBG · ${selectedSymbol} ${activeSection.toUpperCase()} · WPR(14) + MA(20)`
+                    ? `NBG · ${selectedSymbol} ${activeSection.toUpperCase()} · ${
+                        activeSection === 'm5' || activeSection === 'm1'
+                          ? '%R(42) + %R(14) + MA(20)'
+                          : 'WPR(14) + MA(20)'
+                      }`
                     : activeSection === 'mtf'
                     ? `NBG · ${selectedSymbol} สรุปสถานะ H4 & M30 CISD`
                     : activeSection === 'telegram'
@@ -648,7 +652,7 @@ export default function App() {
                 onGoToTelegram={() => setActiveSection('telegram')}
                 telegramSyncedReady={telegramSyncedReady}
                 isWebMode={isWebMode}
-                disableAlerts={false}
+                disableAlerts={true}
                 splitRole="combined_top"
               />
               <StochM1ChartView
@@ -693,7 +697,7 @@ export default function App() {
               onGoToTelegram={() => setActiveSection('telegram')}
               telegramSyncedReady={telegramSyncedReady}
               isWebMode={isWebMode}
-              disableAlerts={activeSection !== 'm5' && activeSection !== 'm15'}
+              disableAlerts={activeSection !== 'm5'}
             />
           )}
 

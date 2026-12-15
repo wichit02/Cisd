@@ -82,7 +82,7 @@ export const MultiTimeframeStatusWindow: React.FC<
         }
       }
 
-      const isAlertTf = tf === 'M5' || tf === 'M15';
+      const isAlertTf = tf === 'M5';
       return {
         timeframe: tf,
         ok: true,
@@ -249,7 +249,7 @@ export const MultiTimeframeStatusWindow: React.FC<
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  แสดงแนวโน้มขาขึ้น/ขาลงจากแท่งเทียนปิดเทียบเส้น MA(20) ตัวเดียว ครบ H4 ถึง M1 (เปิดแจ้งเตือน M5 และ M15)
+                  แสดงแนวโน้มขาขึ้น/ขาลงจากแท่งเทียนปิดเทียบเส้น MA(20) ตัวเดียว ครบ H4 ถึง M1 (เปิดแจ้งเตือนเฉพาะ M5 WPR 42)
                 </p>
               </div>
             </div>
@@ -368,7 +368,7 @@ export const MultiTimeframeStatusWindow: React.FC<
             const isUp = item?.status === 'UP';
             const isDown = item?.status === 'DOWN';
             const isSelected = selectedTimeframe === tf;
-            const isAlertTf = (tf === 'M5' || tf === 'M15') && isAlertSymbol;
+            const isAlertTf = tf === 'M5' && isAlertSymbol;
 
             return (
               <button
