@@ -1695,18 +1695,11 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
     return stochTopY + 12 + ((0 - clamped) / 100) * (stochH - 20);
   };
 
-  const { wpr42VisibleValues, wpr42VisibleArrows } = useMemo<{
-    wpr42VisibleValues: Array<number | null>;
-    wpr42VisibleArrows: Array<'BUY' | 'SELL' | null>;
-  }>(() => {
-    if (!isDualWpr) {
-      return { wpr42VisibleValues: [], wpr42VisibleArrows: [] };
-    }
+  const wpr42VisibleValues = useMemo<Array<number | null>>(() => {
+    if (!isDualWpr) return [];
     const bars = seriesState.bars;
     const n = bars.length;
-    if (n === 0) {
-      return { wpr42VisibleValues: [], wpr42VisibleArrows: [] };
-    }
+    if (n === 0) return [];
     const period = 42;
     const fullVals: Array<number | null> = new Array(n).fill(null);
     for (let i = period - 1; i < n; i++) {
@@ -1720,92 +1713,8 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
       const rawWpr = denom > 0 ? -100 * ((highestHigh - bars[i].close) / denom) : -50;
       fullVals[i] = Math.max(-100, Math.min(0, Math.round(rawWpr * 100) / 100));
     }
-
-    const fullArrows: Array<'BUY' | 'SELL' | null> = new Array(n).fill(null);
-    let lastCircleSide42: 'ABOVE_20' | 'BELOW_80' | null = null;
-    let sellArmed = false;
-    let buyArmed = false;
-
-    for (let i = 0; i < n - 1; i++) {
-      const val42 = fullVals[i];
-      const val14 = bars[i].stochK;
-      if (val42 !== null) {
-        if (val42 > -20 && lastCircleSide42 !== 'ABOVE_20') {
-          lastCircleSide42 = 'ABOVE_20';
-          sellArmed = true;
-          buyArmed = false;
-        } else if (val42 < -80 && lastCircleSide42 !== 'BELOW_80') {
-          lastCircleSide42 = 'BELOW_80';
-          buyArmed = true;
-          sellArmed = false;
-        }
-      }
-      if (val14 !== null) {
-        if (sellArmed && val14 < -50) {
-          fullArrows[i] = 'SELL';
-          sellArmed = false;
-        } else if (buyArmed && val14 > -50) {
-          fullArrows[i] = 'BUY';
-          buyArmed = false;
-        }
-      }
-    }
-
-    return {
-      wpr42VisibleValues: fullVals.slice(visibleStartIdx),
-      wpr42VisibleArrows: fullArrows.slice(visibleStartIdx),
-    };
+    return fullVals.slice(visibleStartIdx);
   }, [isDualWpr, seriesState.bars, visibleStartIdx]);
-
-  const dualWprArrowPaths = useMemo<{ buyD: string; sellD: string }>(() => {
-    if (!isDualWpr || wpr42VisibleArrows.length === 0) {
-      return { buyD: '', sellD: '' };
-    }
-    const buyCmds: string[] = [];
-    const sellCmds: string[] = [];
-    const lastIdx = visibleBars.length - 1;
-    const hw = Math.max(4.4, Math.min(5.6, slotW * 0.78));
-    const sw = Math.max(1.5, hw * 0.34);
-    const hh = 6.2;
-    const totalLen = 12.5;
-
-    for (let idx = 0; idx < lastIdx; idx++) {
-      const arrow = wpr42VisibleArrows[idx];
-      if (!arrow) continue;
-      const b = visibleBars[idx];
-      if (!b || b.stochK === null) continue;
-      const cx = plotLeft + 6 + idx * slotW + slotW / 2;
-      const y14 = wprToY(b.stochK);
-
-      if (arrow === 'SELL') {
-        const tipY = Math.max(stochTopY + 15, Math.min(stochTopY + stochH - 6, y14 - 4));
-        sellCmds.push(
-          `M${cx.toFixed(1)},${tipY.toFixed(1)}` +
-            `L${(cx - hw).toFixed(1)},${(tipY - hh).toFixed(1)}` +
-            `L${(cx - sw).toFixed(1)},${(tipY - hh).toFixed(1)}` +
-            `L${(cx - sw).toFixed(1)},${(tipY - totalLen).toFixed(1)}` +
-            `L${(cx + sw).toFixed(1)},${(tipY - totalLen).toFixed(1)}` +
-            `L${(cx + sw).toFixed(1)},${(tipY - hh).toFixed(1)}` +
-            `L${(cx + hw).toFixed(1)},${(tipY - hh).toFixed(1)}Z`
-        );
-      } else {
-        const tipY = Math.min(stochTopY + stochH - 15, Math.max(stochTopY + 6, y14 + 4));
-        buyCmds.push(
-          `M${cx.toFixed(1)},${tipY.toFixed(1)}` +
-            `L${(cx + hw).toFixed(1)},${(tipY + hh).toFixed(1)}` +
-            `L${(cx + sw).toFixed(1)},${(tipY + hh).toFixed(1)}` +
-            `L${(cx + sw).toFixed(1)},${(tipY + totalLen).toFixed(1)}` +
-            `L${(cx - sw).toFixed(1)},${(tipY + totalLen).toFixed(1)}` +
-            `L${(cx - sw).toFixed(1)},${(tipY + hh).toFixed(1)}` +
-            `L${(cx - hw).toFixed(1)},${(tipY + hh).toFixed(1)}Z`
-        );
-      }
-    }
-    return {
-      buyD: buyCmds.join(''),
-      sellD: sellCmds.join(''),
-    };
-  }, [isDualWpr, wpr42VisibleArrows, visibleBars, plotLeft, slotW, stochTopY, stochH]);
 
   const wpr42ClosedAndForming = useMemo<{
     closedPoints: string;
@@ -2548,7 +2457,15 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                       <span className="font-semibold text-fuchsia-400">
                         %R(42) {activeWpr42Val !== null ? activeWpr42Val.toFixed(2) : '—'}
                       </span>
-                      <span className="font-semibold text-cyan-400">
+                      <span
+                        className={`font-semibold ${
+                          activeStochVal !== null && activeStochVal < -50
+                            ? 'text-orange-400'
+                            : activeStochVal !== null && activeStochVal > -50
+                            ? 'text-emerald-400'
+                            : 'text-sky-400'
+                        }`}
+                      >
                         %R(14) {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
                       </span>
                     </>
@@ -2715,7 +2632,13 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                 </div>
                 <div
                   style={{ top: Math.round(stochTopY * SVG_SCALE) + 2 }}
-                  className="pointer-events-none absolute left-2 z-10 rounded bg-[#0a101d]/75 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold leading-none text-cyan-300 tabular-nums"
+                  className={`pointer-events-none absolute left-2 z-10 rounded bg-[#0a101d]/75 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold leading-none tabular-nums ${
+                    activeStochVal !== null && activeStochVal < -50
+                      ? 'text-orange-300'
+                      : activeStochVal !== null && activeStochVal > -50
+                      ? 'text-emerald-300'
+                      : 'text-slate-300'
+                  }`}
                 >
                   %R(14) {activeStochVal !== null ? activeStochVal.toFixed(2) : '—'}
                 </div>
@@ -3065,51 +2988,40 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   );
                 })}
 
-                {/* Closed Bars WPR(14) Line: Cyan on M5/M1 dual view; Mint/Coral split on single-WPR views */}
+                {/* Closed Bars WPR(14) Line: Mint-Emerald above -50, Coral-Orange below -50 (only on closed bars) */}
                 {wprClosedAndForming.closedPoints && (
-                  isDualWpr ? (
-                    <polyline
-                      fill="none"
-                      stroke="#06b6d4"
-                      strokeWidth="2.2"
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                      points={wprClosedAndForming.closedPoints}
-                    />
-                  ) : (
-                    <>
-                      <g clipPath={`url(#${priceClipId}-wpr-above50)`}>
-                        <polyline
-                          fill="none"
-                          stroke="#34d399"
-                          strokeWidth="2.3"
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
-                          points={wprClosedAndForming.closedPoints}
-                        />
-                      </g>
-                      <g clipPath={`url(#${priceClipId}-wpr-below50)`}>
-                        <polyline
-                          fill="none"
-                          stroke="#fb923c"
-                          strokeWidth="2.3"
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
-                          points={wprClosedAndForming.closedPoints}
-                        />
-                      </g>
-                    </>
-                  )
+                  <>
+                    <g clipPath={`url(#${priceClipId}-wpr-above50)`}>
+                      <polyline
+                        fill="none"
+                        stroke="#34d399"
+                        strokeWidth="2.3"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        points={wprClosedAndForming.closedPoints}
+                      />
+                    </g>
+                    <g clipPath={`url(#${priceClipId}-wpr-below50)`}>
+                      <polyline
+                        fill="none"
+                        stroke="#fb923c"
+                        strokeWidth="2.3"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        points={wprClosedAndForming.closedPoints}
+                      />
+                    </g>
+                  </>
                 )}
 
-                {/* Forming (Unclosed) Tip Segment */}
+                {/* Forming (Unclosed) Tip Segment: stays neutral until bar closes */}
                 {wprClosedAndForming.formingSegment && (
                   <line
                     x1={wprClosedAndForming.formingSegment.x1}
                     y1={wprClosedAndForming.formingSegment.y1}
                     x2={wprClosedAndForming.formingSegment.x2}
                     y2={wprClosedAndForming.formingSegment.y2}
-                    stroke={isDualWpr ? '#67e8f9' : '#c084fc'}
+                    stroke="#c084fc"
                     strokeWidth="2.4"
                     strokeLinecap="round"
                   />
@@ -3161,27 +3073,6 @@ export const StochM1ChartView: React.FC<StochM1ChartViewProps> = ({
                   />
                 )}
 
-                {/* Dual-WPR Arrows (%R(42) >80/<20 + %R(14) cross 50) in M5 & M1 */}
-                {isDualWpr && dualWprArrowPaths.sellD && (
-                  <path
-                    d={dualWprArrowPaths.sellD}
-                    fill="#f43f5e"
-                    stroke="#0a101d"
-                    strokeWidth="1.2"
-                    strokeLinejoin="round"
-                    shapeRendering="geometricPrecision"
-                  />
-                )}
-                {isDualWpr && dualWprArrowPaths.buyD && (
-                  <path
-                    d={dualWprArrowPaths.buyD}
-                    fill="#22c55e"
-                    stroke="#0a101d"
-                    strokeWidth="1.2"
-                    strokeLinejoin="round"
-                    shapeRendering="geometricPrecision"
-                  />
-                )}
 
                 {/* Hover vertical line inside WPR pane(s) + Precomputed X-axis ticks */}
                 {hoveredIdx !== null && visibleBars[hoveredIdx] && (
